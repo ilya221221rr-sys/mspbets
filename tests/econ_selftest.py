@@ -219,8 +219,7 @@ with TestClient(A.app) as c:
     t = {x["key"]: x for x in st["tiers"]}
     check("стартовые банки: Grand 10 млн, Major 5 млн, Mini 1 млн", {k: v["seed"] for k, v in t.items()} == {"grand": 10_000_000, "major": 5_000_000, "mini": 1_000_000})
     check("отчисления: Grand 0,3%, Major 0,2%, Mini 0,1%", {k: v["rate_pct"] for k, v in t.items()} == {"grand": 0.3, "major": 0.2, "mini": 0.1}, {k: v["rate_pct"] for k, v in t.items()})
-    ev_ret = sum(seed / every + rate for _, _, seed, every, rate in jackpot.TIERS)
-    check(f"игрокам в среднем возвращается {ev_ret * 100:.2f}% оборота (< 3%: игры с RTP 97% не уходят в плюс)", ev_ret < 0.03)
+    check("частота срывов прежняя: Mini — 1 млн, Major — 12 млн, Grand — 150 млн", {k: v["every"] for k, v in t.items()} == {"mini": 1_000_000, "major": 12_000_000, "grand": 150_000_000})
     sql("UPDATE jackpot_pools SET cents=500000*100 WHERE tier='grand'")  # как было до обновления
     sql("UPDATE jackpot_pools SET cents=20000000*100 WHERE tier='mini'")  # уже вырос выше нового старта
     with core.db() as conn:

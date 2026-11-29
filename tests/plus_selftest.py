@@ -330,7 +330,7 @@ with TestClient(A.app) as c:
     a.post("/api/v2/jackpot/seen")
     check("окно победы показывается один раз", a.get("/api/v2/jackpot").json()["unseen"] == [])
     JP.RNG = real_rng
-    check("шанс пропорционален ставке и ограничен 5%", JP.chance(50, "mini") == 0 and abs(JP.chance(3_000_000, "mini") - 0.01) < 1e-12 and JP.chance(10**10, "grand") == 0.05)
+    check("шанс пропорционален ставке и ограничен 5%", JP.chance(50, "mini") == 0 and abs(JP.chance(10000, "mini") - 0.01) < 1e-12 and JP.chance(10**9, "grand") == 0.05)
     journal_ok(100, "джекпот")
 
     # ------------------------------------------------------------------

@@ -35,12 +35,11 @@ def _env(name, default):
 
 
 # (ключ, название, стартовый банк, в среднем срывается раз на N поставленных PTS, доля отчислений)
-# Экономика: игроку в среднем возвращается стартовый_банк / N + доля ≈ 0,33% + 0,1…0,3% на уровень (≈1,6% всего),
-# поэтому игры с RTP 97% остаются ниже 100% и баллы не «печатаются». Отчисления — за счёт заведения.
+# Частота срывов — прежняя (Mini раз на 1 млн, Major — на 12 млн, Grand — на 150 млн). Отчисления — за счёт заведения.
 TIERS = [
-    ("mini", "Mini", _env("JACKPOT_MINI_SEED", 1_000_000), _env("JACKPOT_MINI_EVERY", 300_000_000), _env("JACKPOT_MINI_RATE", 0.001)),
-    ("major", "Major", _env("JACKPOT_MAJOR_SEED", 5_000_000), _env("JACKPOT_MAJOR_EVERY", 1_500_000_000), _env("JACKPOT_MAJOR_RATE", 0.002)),
-    ("grand", "Grand", _env("JACKPOT_GRAND_SEED", 10_000_000), _env("JACKPOT_GRAND_EVERY", 3_000_000_000), _env("JACKPOT_GRAND_RATE", 0.003)),
+    ("mini", "Mini", _env("JACKPOT_MINI_SEED", 1_000_000), _env("JACKPOT_MINI_EVERY", 1_000_000), _env("JACKPOT_MINI_RATE", 0.001)),
+    ("major", "Major", _env("JACKPOT_MAJOR_SEED", 5_000_000), _env("JACKPOT_MAJOR_EVERY", 12_000_000), _env("JACKPOT_MAJOR_RATE", 0.002)),
+    ("grand", "Grand", _env("JACKPOT_GRAND_SEED", 10_000_000), _env("JACKPOT_GRAND_EVERY", 150_000_000), _env("JACKPOT_GRAND_RATE", 0.003)),
 ]
 TIER = {t[0]: t for t in TIERS}
 CAP_SHARE = 0.05  # одна ставка даёт не больше 5% шанса на уровень
