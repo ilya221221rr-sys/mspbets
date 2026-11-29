@@ -35,7 +35,7 @@ router = APIRouter(prefix="/api/v2/duels")
 FEE = float(os.getenv("DUEL_FEE", "0.05"))
 TTL_H = int(os.getenv("DUEL_TTL_HOURS", "24"))
 MIN_BET = 10
-MAX_BET = 1_000_000
+MAX_BET = core.MAX_BET_GAMES  # максимум 1 млрд PTS (env MAX_BET_GAMES)
 MAX_OPEN = 5
 GAMES = {"coin": "Монетка", "dice": "Кости"}
 SIDES = {"heads": "Орёл", "tails": "Решка"}

@@ -14,7 +14,7 @@ extras/core.py — ядро новых возможностей MSPBETS.
 import asyncio
 import json
 import logging
-import math
+import os
 import random
 import secrets
 import threading
@@ -258,7 +258,12 @@ def pay(bet, mult):
     return int(bet) * int(round(float(mult) * 100)) // 100
 
 
-def check_amount(v, lo=1, hi=10_000_000):
+MAX_BET_SPORT = int(os.getenv("MAX_BET_SPORT", "1000000000"))  # ставки на матчи: максимум 1 млрд PTS
+MAX_BET_GAMES = int(os.getenv("MAX_BET_GAMES", "1000000000"))  # ставки в играх: максимум 1 млрд PTS
+
+
+def check_amount(v, lo=1, hi=None):
+    hi = MAX_BET_SPORT if hi is None else hi
     try:
         v = int(v)
     except Exception:
@@ -273,12 +278,25 @@ def check_amount(v, lo=1, hi=10_000_000):
 # --------------------------------------------------------------------------
 # Уровни, ранги, VIP
 # --------------------------------------------------------------------------
+def _icbrt(n):
+    """Целый кубический корень: наибольшее k, что k³ ≤ n."""
+    k = int(round(n ** (1 / 3))) if n > 0 else 0
+    while k ** 3 > n:
+        k -= 1
+    while (k + 1) ** 3 <= n:
+        k += 1
+    return k
+
+
+# Кривая опыта (крутая, под большую экономику баллов): уровень n стоит 100·(n−1)³ XP, XP = ставка / 5.
+# Уровень 10 ≈ 365 тыс. PTS оборота, 20 ≈ 3,4 млн, 30 ≈ 12 млн, 60 ≈ 103 млн, 100 ≈ 485 млн.
+# Старая кривая была 100·(n−1)²; уровни игроков при переходе сохранены (extras/xpcurve.py).
 def level_for(xp):
-    return math.isqrt(max(0, int(xp)) // 100) + 1
+    return _icbrt(max(0, int(xp)) // 100) + 1
 
 
 def xp_for_level(level):
-    return 100 * (level - 1) ** 2
+    return 100 * (level - 1) ** 3
 
 
 RANKS = [  # (мин. уровень, название, цвет, рамка)
@@ -474,10 +492,16 @@ def on_wager(conn, uid, amount, source="game"):
     )
     row = one(conn, "SELECT xp, wagered, bets_count, referrer_id, ref_paid FROM profiles WHERE user_id=?", (uid,))
     old_l, new_l = level_for(row[0] - xp), level_for(row[0])
-    for lvl in range(old_l + 1, new_l + 1):
-        adjust(conn, uid, lvl * 50, "levelup", f"Новый уровень {lvl}")
-        _push_unlocked({"key": f"lvl{lvl}", "title": f"Уровень {lvl}!", "icon": "⭐", "reward": lvl * 50, "desc": "Новый уровень"})
-        set_max(conn, uid, "level", lvl)
+    if new_l > old_l:
+        # Одной записью за все уровни сразу (ставка в 1 млрд может дать десятки уровней — без цикла запросов,
+        # иначе транзакция в Turso затягивается). Бонус только за уровни выше уже достигнутого максимума.
+        got = (one(conn, "SELECT value FROM counters WHERE user_id=? AND key='level'", (uid,)) or [1])[0]
+        first = max(old_l, int(got or 1)) + 1
+        bonus = sum(lvl * 50 for lvl in range(first, new_l + 1))
+        if bonus > 0:
+            adjust(conn, uid, bonus, "levelup", f"Новый уровень {new_l}" if first == new_l else f"Новые уровни {first}–{new_l}")
+            _push_unlocked({"key": f"lvl{new_l}", "title": f"Уровень {new_l}!", "icon": "⭐", "reward": bonus, "desc": "Новый уровень"})
+        set_max(conn, uid, "level", new_l)
     ids = _active_tournament_ids(conn)
     if ids:
         marks = ",".join("?" * len(ids))

@@ -4,8 +4,9 @@ extras/seasonpass.py — сезонный пропуск (Battle Pass).
   * Сезон = календарный месяц (UTC). 30 уровней, награды на каждом уровне.
   * Прогресс = сумма ставок этого сезона в PTS: ставки на матчи засчитываются полностью
     (ставки фрибетом не считаются), ставки в играх казино — на 1/GAME_DIV (25%).
-  * Уровень 1 стоит LEVEL_BASE (50 000) PTS ставок, каждый следующий дороже на LEVEL_STEP (5 000):
-    50 000, 55 000, 60 000 … 195 000 за 30-й (всего 3 675 000 PTS за весь пропуск).
+  * Уровень 1 стоит LEVEL_BASE (500 000) PTS ставок, каждый следующий дороже на LEVEL_STEP (50 000):
+    500 000, 550 000, 600 000 … 1 950 000 за 30-й (всего 36 750 000 PTS за весь пропуск).
+    (Ноябрь 2026: экономика баллов выросла — требования и награды ×10, премиум 1 000 000.)
     Прогресс считается по журналу операций при открытии пропуска (никаких фоновых задач и записей
     при каждой ставке — бережём слабый сервер).
   * Бесплатная дорожка — у всех. Премиум-дорожка покупается за PREMIUM_PRICE PTS один раз на сезон;
@@ -26,10 +27,11 @@ log = logging.getLogger("mspbets.seasonpass")
 router = APIRouter(prefix="/api/v2/pass")
 
 MAX_LEVEL = 30
-LEVEL_BASE = int(os.getenv("PASS_LEVEL_BASE", "50000"))  # стоимость 1-го уровня в PTS ставок
-LEVEL_STEP = int(os.getenv("PASS_LEVEL_STEP", "5000"))  # каждый следующий уровень дороже на столько
+LEVEL_BASE = int(os.getenv("PASS_LEVEL_BASE", "500000"))  # стоимость 1-го уровня в PTS ставок
+LEVEL_STEP = int(os.getenv("PASS_LEVEL_STEP", "50000"))  # каждый следующий уровень дороже на столько
 GAME_DIV = int(os.getenv("PASS_GAME_DIV", "4"))  # ставки в играх засчитываются на 1/GAME_DIV
-PREMIUM_PRICE = int(os.getenv("PASS_PREMIUM_PRICE", "250000"))
+PREMIUM_PRICE = int(os.getenv("PASS_PREMIUM_PRICE", "1000000"))
+REWARD_MULT = int(os.getenv("PASS_REWARD_MULT", "10"))  # награды ×10 к прежним
 PASS_FB_DAYS = 14
 MONTHS = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
 
@@ -44,17 +46,22 @@ SCHEMA = [
 ]
 
 
-def reward(level, track):
-    """Награда уровня: {'type': 'pts'|'freebet', 'amount': N}."""
+def _base_reward(level, track):
     if track == "free":
         if level % 5 == 0:
-            return {"type": "freebet", "amount": level * 1000}  # 5к … 30к
-        return {"type": "pts", "amount": 1000 + level * 200}
+            return {"type": "freebet", "amount": level * 1000}  # ×10 → 50к … 300к
+        return {"type": "pts", "amount": 1000 + level * 200}  # ×10 → 12к … 68к
     if level == MAX_LEVEL:
-        return {"type": "pts", "amount": 250_000}
+        return {"type": "pts", "amount": 250_000}  # ×10 → 2,5 млн
     if level % 3 == 0:
-        return {"type": "freebet", "amount": level * 2000}  # 6к … 54к
-    return {"type": "pts", "amount": 3000 + level * 700}
+        return {"type": "freebet", "amount": level * 2000}  # ×10 → 60к … 540к
+    return {"type": "pts", "amount": 3000 + level * 700}  # ×10 → 37к … 233к
+
+
+def reward(level, track):
+    """Награда уровня: {'type': 'pts'|'freebet', 'amount': N}."""
+    r = _base_reward(level, track)
+    return {"type": r["type"], "amount": r["amount"] * REWARD_MULT}
 
 
 def totals():
@@ -119,7 +126,7 @@ def points(conn, uid, season, fresh=False):
 
 
 def level_cost(n):
-    """Сколько PTS ставок стоит уровень n (1-й — 50 000, затем +5 000 за каждый)."""
+    """Сколько PTS ставок стоит уровень n (1-й — 500 000, затем +50 000 за каждый)."""
     return LEVEL_BASE + LEVEL_STEP * (n - 1)
 
 
@@ -205,36 +212,49 @@ def buy(request: Request):
 
 @router.post("/claim")
 def claim(request: Request):
-    """Забрать все доступные награды (бесплатные и премиум, если куплен)."""
+    """Забрать все доступные награды (бесплатные и премиум, если куплен).
+
+    Turso: сначала все чтения (граница сезона, очки, что уже забрано), потом одна короткая транзакция
+    из 3–4 запросов на любое число наград — иначе длинная транзакция откатывается
+    («stream was idle for too long»)."""
     user = auth(request)
     uid = int(user["id"])
+    with db() as conn:  # прогрев границы сезона (до 20 запросов) — вне блокировки и без записи
+        season_txid(conn, season_now())
     with user_lock(uid), db() as conn:
-        touch_user(conn, user)
-        s, pts, lvl, prem, claimed = _state(conn, uid, fresh=True)
-        got, pts_sum, fb_sum, skipped = [], 0, 0, 0
-        for lv, tr in _claimable(lvl, prem, claimed):
-            r = reward(lv, tr)
+        s, pts, lvl, prem, claimed = _state(conn, uid, fresh=True)  # только чтения
+        todo = [(lv, tr, reward(lv, tr)) for lv, tr in _claimable(lvl, prem, claimed)]
+        if not todo:
+            raise HTTPException(400, "Пока нечего забирать — делай ставки, чтобы пройти уровень")
+        touch_user(conn, user)  # отсюда начинается запись
+        fb_items = [(r["amount"], f"Пропуск {s['title']}: уровень {lv}") for lv, tr, r in todo if r["type"] == "freebet"]
+        fb_ids = freebets.issue_many(conn, uid, fb_items, "pass", PASS_FB_DAYS) if fb_items else []
+        fb_left = len(fb_ids)
+        got, skipped = [], 0
+        for lv, tr, r in todo:
             if r["type"] == "freebet":
-                if not freebets.issue(conn, uid, r["amount"], "pass", f"Пропуск {s['title']}: уровень {lv}", PASS_FB_DAYS):
+                if fb_left <= 0:  # не влез в лимит активных фрибетов — заберёт позже
                     skipped += 1
                     continue
-                fb_sum += r["amount"]
-            cur = conn.execute("INSERT OR IGNORE INTO w1_pass_claims (user_id, season, level, track, kind, amount, created_at) VALUES (?,?,?,?,?,?,?)",
-                               (uid, s["key"], lv, tr, r["type"], r["amount"], now_iso()))
-            if core.changed(cur, conn) != 1:
-                raise HTTPException(409, "Награда уже получена")
-            if r["type"] == "pts":
-                pts_sum += r["amount"]
-            got.append({"level": lv, "track": tr, **r})
+                fb_left -= 1
+            got.append((lv, tr, r))
+        if got:
+            now = now_iso()
+            cur = conn.execute("INSERT OR IGNORE INTO w1_pass_claims (user_id, season, level, track, kind, amount, created_at) VALUES "
+                               + ",".join(["(?,?,?,?,?,?,?)"] * len(got)),
+                               [x for lv, tr, r in got for x in (uid, s["key"], lv, tr, r["type"], r["amount"], now)])
+            if core.changed(cur, conn) != len(got):
+                raise HTTPException(409, "Награда уже получена")  # откат всей транзакции
+        pts_sum = sum(r["amount"] for _, _, r in got if r["type"] == "pts")
+        fb_sum = sum(r["amount"] for _, _, r in got if r["type"] == "freebet")
         if pts_sum:
             core.adjust(conn, uid, pts_sum, "pass_reward", f"Сезонный пропуск {s['title']}: награды ({len(got)})", ref=f"pass:{s['key']}")
         bal = core.balance_of(conn, uid)
-    if not got and not skipped:
-        raise HTTPException(400, "Пока нечего забирать — делай ставки, чтобы пройти уровень")
     msg = []
     if pts_sum:
         msg.append(f"+{money(pts_sum)} PTS")
     if fb_sum:
         msg.append(f"фрибеты на {money(fb_sum)} PTS")
-    return {"ok": True, "rewards": got, "pts": pts_sum, "freebets": fb_sum, "skipped": skipped, "balance": bal,
+    return {"ok": True, "rewards": [{"level": lv, "track": tr, **r} for lv, tr, r in got], "pts": pts_sum, "freebets": fb_sum,
+            "skipped": skipped, "balance": bal,
             "message": "Получено: " + ", ".join(msg) if msg else "Слишком много активных фрибетов — используй их и забери позже"}

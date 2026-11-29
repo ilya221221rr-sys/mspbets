@@ -18,7 +18,7 @@ from .core import RNG, all_, auth, db, touch_user, user_lock
 
 router = APIRouter(prefix="/api/v2/roulette")
 
-MAX_BET = 1_000_000  # на весь спин
+MAX_BET = core.MAX_BET_GAMES  # на весь спин, максимум 1 млрд PTS (env MAX_BET_GAMES)
 MAX_SPOTS = 60
 RED = {1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36}
 WHEEL = [0, 32, 15, 19, 4, 21, 2, 25, 17, 34, 6, 27, 13, 36, 11, 30, 8, 23, 10, 5, 24, 16, 33, 1, 20, 14, 31, 9, 22, 18, 29, 7, 28, 12, 35, 3, 26]

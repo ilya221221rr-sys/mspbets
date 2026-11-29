@@ -3,9 +3,11 @@ extras/wave1.py — подключение «первой волны» MSP 3.0:
 
   * accaperks.py  — бонус к экспрессу (+5% … +50%) и страховка экспресса (фрибет, если не зашло одно событие);
   * freebets.py   — фрибеты: ставка без списания баланса, игроку — чистый выигрыш;
-  * seasonpass.py — сезонный пропуск: 30 уровней за ставки месяца (1-й — 50 000 PTS, каждый следующий +5 000), бесплатная и премиум-дорожки;
+  * seasonpass.py — сезонный пропуск: 30 уровней за ставки месяца (1-й — 500 000 PTS, каждый следующий +50 000, премиум 1 млн), бесплатная и премиум-дорожки;
   * comeback.py   — бонус за возвращение (3+ дня без ставок): 100к PTS, с 7 дней + фрибет, с 14 — больше; одно напоминание в Telegram;
-  * betcards.py   — ставки на новые рынки в общей «Истории ставок», карточка ставки, «Поделиться» ссылкой.
+  * betcards.py   — ставки на новые рынки в общей «Истории ставок», карточка ставки, «Поделиться» ссылкой;
+  * tower.py      — игра «Башня» (9 этажей, 5 сложностей, RTP 97%);
+  * xpcurve.py    — разовый переход на новую кривую опыта профиля с сохранением уровней.
 
 Подключается из extras/__init__.py тремя вызовами: wave1.init(), wave1.register(app), wave1.scheduler().
 Только новые таблицы w1_* (CREATE TABLE IF NOT EXISTS), старые таблицы и расчёт ставок не меняются.
@@ -18,14 +20,14 @@ import time
 
 from fastapi import APIRouter, Request
 
-from . import accaperks, betcards, comeback, core, freebets, plus, seasonpass
+from . import accaperks, betcards, comeback, core, freebets, plus, seasonpass, tower, xpcurve
 from .core import auth, db
 
 log = logging.getLogger("mspbets.wave1")
 router = APIRouter(prefix="/api/v2/wave1")
 
-ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router)
-SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA]
+ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router)
+SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *xpcurve.SCHEMA]
 TICK = 60
 
 
@@ -35,6 +37,10 @@ def init():
             conn.execute(s)
     with core.db() as conn:
         accaperks.init(conn, plus.meta_get, plus.meta_set)
+    try:  # разовый переход на новую кривую опыта с сохранением уровней (extras/xpcurve.py)
+        xpcurve.migrate(plus.meta_get, plus.meta_set)
+    except Exception as e:
+        log.exception("xpcurve: %s", e)  # не роняем запуск — продолжим при следующем старте
 
 
 def register(app):

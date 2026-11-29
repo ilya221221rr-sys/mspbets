@@ -18,6 +18,8 @@ extras/comeback.py — бонус за возвращение для игрок�
 Слабый сервер (Render free): статус игрока считается при чтении двумя запросами по индексу
 idx_tx_user; для напоминаний своя таблица последних ставок cb_activity обновляется инкрементально
 по id журнала (читаются только новые строки), раз в 10 минут, не больше 25 сообщений за проход.
+Turso: сначала чтения, потом короткие записи многострочными INSERT (не циклом запросов в одной
+транзакции — такую Turso откатывает с «stream was idle for too long»).
 """
 import logging
 import os
@@ -119,13 +121,13 @@ def claim(request: Request):
     user = auth(request)
     uid = int(user["id"])
     with user_lock(uid), db() as conn:
-        touch_user(conn, user)
-        o = offer(conn, uid)
+        o = offer(conn, uid)  # сначала только чтения — транзакция начнётся с первой записи и будет короткой
         if not o["available"]:
             raise HTTPException(400, {"cooldown": "Бонус за возвращение уже получен — следующий не раньше чем через неделю",
                                       "active": "Бонус за возвращение — для тех, кто не делал ставок 3 дня и больше",
                                       "no_bets_since": "Сначала сделай ставку — бонус дают за возвращение после перерыва",
                                       "low_wager": "Бонус за возвращение доступен игрокам, которые уже активно играли"}.get(o["reason"], "Бонус недоступен"))
+        touch_user(conn, user)
         cur = conn.execute("INSERT OR IGNORE INTO cb_claims (user_id, last_bet, days, pts, freebet, created_at) VALUES (?,?,?,?,?,?)",
                            (uid, o["last_bet"], o["days"], o["pts"], o["freebet"], now_iso()))
         if core.changed(cur, conn) != 1:
@@ -145,57 +147,72 @@ def claim(request: Request):
 # Напоминания в Telegram (из планировщика wave1)
 # ------------------------------------------------------------------
 _last_scan = 0.0
+UPSERT_CHUNK = 200  # строк в одном INSERT (один сетевой запрос к Turso)
 
 
-def _sync_activity(conn, meta_get, meta_set):
-    """Обновить cb_activity по новым строкам журнала (по id). Первый запуск — один полный проход."""
-    cur = meta_get(conn, META_CURSOR)
-    top = one(conn, "SELECT COALESCE(MAX(id), 0) FROM transactions")[0]
-    if cur is None:
-        rows = all_(conn, f"SELECT user_id, MAX(created_at) FROM transactions WHERE kind IN {BET_KINDS} GROUP BY user_id")
-        hi = top
-    else:
-        lo = int(cur)
+def _upsert(table, sql_tail, rows, width):
+    """Многострочный INSERT кусками по UPSERT_CHUNK, КАЖДЫЙ кусок — своя короткая транзакция.
+    Turso откатывает транзакцию, которая висит открытой слишком долго («stream was idle for too long»),
+    поэтому никаких циклов запросов внутри одной транзакции."""
+    ph = "(" + ",".join("?" * width) + ")"
+    for i in range(0, len(rows), UPSERT_CHUNK):
+        part = rows[i:i + UPSERT_CHUNK]
+        with db() as conn:
+            conn.execute(f"INSERT INTO {table} VALUES " + ",".join([ph] * len(part)) + " " + sql_tail, [x for r in part for x in r])
+
+
+def _sync_activity(meta_get, meta_set):
+    """Обновить cb_activity по новым строкам журнала (по id). Сначала чтение, потом короткие записи кусками.
+    Первый запуск — только последние NOTIFY_WINDOW+1 дней журнала (граница — бинарным поиском по id)."""
+    from . import seasonpass  # граница по дате через бинарный поиск по PRIMARY KEY (уже есть в пропуске)
+    with db() as conn:  # только чтения
+        cur = meta_get(conn, META_CURSOR)
+        top = one(conn, "SELECT COALESCE(MAX(id), 0) FROM transactions")[0]
+        if cur is None:
+            since = (datetime.now(timezone.utc) - timedelta(days=NOTIFY_WINDOW + 1)).isoformat()
+            lo = seasonpass.season_txid(conn, {"key": f"cb:{since[:10]}", "start": since})
+        else:
+            lo = int(cur)
         hi = min(top, lo + SCAN_CHUNK)
-        if hi <= lo:
-            return 0
-        rows = all_(conn, f"SELECT user_id, MAX(created_at) FROM transactions WHERE id>? AND id<=? AND kind IN {BET_KINDS} GROUP BY user_id", (lo, hi))
-    for uid, lb in rows:
-        conn.execute("""INSERT INTO cb_activity (user_id, last_bet) VALUES (?, ?)
-                        ON CONFLICT(user_id) DO UPDATE SET last_bet=excluded.last_bet WHERE excluded.last_bet > cb_activity.last_bet""", (uid, lb))
-    meta_set(conn, META_CURSOR, hi)
+        rows = all_(conn, f"SELECT user_id, MAX(created_at) FROM transactions WHERE id>? AND id<=? AND kind IN {BET_KINDS} GROUP BY user_id", (lo, hi)) if hi > lo else []
+    _upsert("cb_activity (user_id, last_bet)", "ON CONFLICT(user_id) DO UPDATE SET last_bet=excluded.last_bet WHERE excluded.last_bet > cb_activity.last_bet",
+            [tuple(r) for r in rows], 2)
+    if cur is None or hi > int(cur):
+        with db() as conn:
+            meta_set(conn, META_CURSOR, hi)
     return len(rows)
 
 
 def remind(meta_get, meta_set, force=False):
-    """Раз в SCAN_EVERY: синхронизировать активность и написать неактивным (не больше NOTIFY_BATCH за раз)."""
+    """Раз в SCAN_EVERY: синхронизировать активность и написать неактивным (не больше NOTIFY_BATCH за раз).
+    Сначала все проверки (только чтения), потом одна короткая запись отметок, потом отправка."""
     global _last_scan
     if not force and time.monotonic() - _last_scan < SCAN_EVERY:
         return 0
     _last_scan = time.monotonic()
     now = datetime.now(timezone.utc)
-    with db() as conn:
-        _sync_activity(conn, meta_get, meta_set)
-    with db() as conn:
+    _sync_activity(meta_get, meta_set)
+    marks, msgs = [], []
+    with db() as conn:  # только чтения
         cands = all_(conn, """SELECT a.user_id, a.last_bet FROM cb_activity a LEFT JOIN cb_notify n ON n.user_id=a.user_id
                               WHERE a.last_bet < ? AND a.last_bet > ? AND (n.user_id IS NULL OR (n.last_bet != a.last_bet AND n.notified_at < ?))
                               ORDER BY a.last_bet DESC LIMIT ?""",
                      ((now - timedelta(days=MIN_DAYS)).isoformat(), (now - timedelta(days=NOTIFY_WINDOW)).isoformat(),
                       (now - timedelta(days=NOTIFY_EVERY)).isoformat(), NOTIFY_BATCH * 2))
-        msgs = []
         for uid, lb in cands:
             o = offer(conn, uid, now)
-            conn.execute("""INSERT INTO cb_notify (user_id, last_bet, notified_at) VALUES (?,?,?)
-                            ON CONFLICT(user_id) DO UPDATE SET last_bet=excluded.last_bet, notified_at=excluded.notified_at""",
-                         (uid, lb, now_iso() if o["available"] else "1970-01-01T00:00:00+00:00"))
-            if not o["available"]:
-                continue  # не подходит (кулдаун, мало играл) — отмечаем перерыв, но не пишем
-            gift = f"<b>{money(o['pts'])} PTS</b>" + (f" и <b>фрибет {money(o['freebet'])}</b>" if o["freebet"] else "")
-            msgs.append((uid, f"👋 <b>Давно не виделись!</b>\nТебя не было {o['days']} дн. — держи бонус за возвращение: {gift}.\n"
-                              f"Открой приложение и забери его в окне «С возвращением»."))
-            if len(msgs) >= NOTIFY_BATCH:
-                break
-        core.notify_many(conn, msgs)
+            # не подходит (кулдаун, мало играл) — отмечаем этот перерыв «старой» датой, чтобы не проверять снова, но не пишем
+            marks.append((uid, lb, now_iso() if o["available"] else "1970-01-01T00:00:00+00:00"))
+            if o["available"]:
+                gift = f"<b>{money(o['pts'])} PTS</b>" + (f" и <b>фрибет {money(o['freebet'])}</b>" if o["freebet"] else "")
+                msgs.append((uid, f"👋 <b>Давно не виделись!</b>\nТебя не было {o['days']} дн. — держи бонус за возвращение: {gift}.\n"
+                                  f"Открой приложение и забери его в окне «С возвращением»."))
+                if len(msgs) >= NOTIFY_BATCH:
+                    break
+    _upsert("cb_notify (user_id, last_bet, notified_at)",
+            "ON CONFLICT(user_id) DO UPDATE SET last_bet=excluded.last_bet, notified_at=excluded.notified_at", marks, 3)
     if msgs:
+        with db() as conn:  # notify_many читает настройку «уведомления»; отправка неблокирующая
+            core.notify_many(conn, msgs)
         log.info("comeback: напоминаний отправлено %s", len(msgs))
     return len(msgs)

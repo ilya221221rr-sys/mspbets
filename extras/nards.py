@@ -22,7 +22,7 @@ router = APIRouter(prefix="/api/v2/nards")
 
 BAR, OFF = 24, -1
 WIN_MULT = 1.9
-MAX_BET = 1_000_000
+MAX_BET = core.MAX_BET_GAMES  # максимум 1 млрд PTS (env MAX_BET_GAMES)
 
 
 def sgn(s):
