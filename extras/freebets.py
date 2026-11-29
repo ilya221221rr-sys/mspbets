@@ -78,6 +78,24 @@ def issue(conn, uid, amount, source, note="", days=FB_DAYS):
     ).lastrowid
 
 
+def issue_many(conn, uid, items, source, days=FB_DAYS):
+    """Выдать несколько фрибетов ОДНИМ запросом (Turso: каждый запрос внутри транзакции — сетевой круг,
+    длинная транзакция откатывается с «stream was idle for too long»). items: [(amount, note)].
+    Возвращает список id выданных (сколько влезло в лимит MAX_ACTIVE, по порядку)."""
+    items = [(int(a), (n or "")[:120]) for a, n in items if int(a) > 0]
+    if not items:
+        return []
+    n = one(conn, "SELECT COUNT(*) FROM w1_freebets WHERE user_id=? AND status='active' AND expires_at>?", (uid, now_iso()))[0]
+    items = items[:max(0, MAX_ACTIVE - n)]
+    if not items:
+        return []
+    now, exp = now_iso(), _iso_in(days)
+    conn.execute("INSERT INTO w1_freebets (user_id, amount, source, note, created_at, expires_at) VALUES "
+                 + ",".join(["(?,?,?,?,?,?)"] * len(items)), [x for a, nt in items for x in (uid, a, source, nt, now, exp)])
+    rows = all_(conn, "SELECT id FROM w1_freebets WHERE user_id=? AND source=? AND created_at=? ORDER BY id DESC LIMIT ?", (uid, source, now, len(items)))
+    return sorted(r[0] for r in rows)
+
+
 def _row(r):
     return {"id": r[0], "amount": r[1], "source": r[2], "source_label": SOURCES.get(r[2], r[2]), "note": r[3] or "",
             "status": r[4], "created_at": r[5], "expires_at": r[6], "used_at": r[7], "bet_kind": r[8], "bet_id": r[9]}
@@ -237,12 +255,7 @@ def admin_give(request: Request, body: dict = Body(...)):
     note = str(body.get("note") or "Подарок").strip()[:80] or "Подарок"
     with db() as conn:
         uid, name = _find_user(conn, body.get("target") if body.get("target") not in (None, "") else body.get("user_id"))
-        ids = []
-        for _ in range(count):
-            fid = issue(conn, uid, amount, "admin", note, days)
-            if not fid:
-                break
-            ids.append(fid)
+        ids = issue_many(conn, uid, [(amount, note)] * count, "admin", days)
         if not ids:
             raise HTTPException(400, f"У игрока уже {MAX_ACTIVE} активных фрибетов — больше выдать нельзя")
         n = len(ids)

@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/v2/mexpress")
 MIN_LEGS = 2
 MAX_LEGS = 12
 MAX_TOTAL = float(os.getenv("MEXPRESS_MAX_ODDS", "1000"))
-MAX_BET = int(os.getenv("MARKETS_MAX_BET", "1000000"))
+MAX_BET = int(os.getenv("MARKETS_MAX_BET", str(core.MAX_BET_SPORT)))  # максимум 1 млрд PTS
 NO_SCORE_DAYS = 5
 
 SCHEMA = [

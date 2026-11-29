@@ -229,7 +229,7 @@ with TestClient(A.app) as c:
     check("история рулетки", a.get("/api/v2/roulette/history").json()[0]["n"] == d["number"])
     check("неизвестная ставка → 400", a.post("/api/v2/roulette/spin", {"bets": [{"key": "n:37", "amount": 10}]}).status_code == 400)
     check("пустая ставка → 400", a.post("/api/v2/roulette/spin", {"bets": []}).status_code == 400)
-    check("ставка больше лимита → 400", a.post("/api/v2/roulette/spin", {"bets": [{"key": "red", "amount": 600000}, {"key": "black", "amount": 600000}]}).status_code == 400)
+    check("ставка больше лимита (1 млрд за спин) → 400", a.post("/api/v2/roulette/spin", {"bets": [{"key": "red", "amount": 600_000_000}, {"key": "black", "amount": 600_000_000}]}).status_code == 400)
     poor = U(c, 300, "Бедный"); poor.bal()
     check("мало баллов → 400, баланс цел", poor.post("/api/v2/roulette/spin", {"bets": [{"key": "red", "amount": 5000}]}).status_code == 400 and poor.bal() == 1000)
     cnt = {}
@@ -297,7 +297,7 @@ with TestClient(A.app) as c:
     # ------------------------------------------------------------------
     print("\n== джекпот")
     jp0 = {t["key"]: t["amount"] for t in a.get("/api/v2/jackpot").json()["tiers"]}
-    check("три уровня со стартовыми банками", jp0 == {"mini": 5000, "major": 50000, "grand": 500000}, jp0)
+    check("три уровня со стартовыми банками", jp0 == {"mini": 1_000_000, "major": 5_000_000, "grand": 10_000_000}, jp0)
     plus.jackpot_tick()  # учесть всё, что было до этого
     jp1 = {t["key"]: t["amount"] for t in a.get("/api/v2/jackpot").json()["tiers"]}
     a.post("/api/v2/roulette/spin", {"bets": [{"key": "red", "amount": 100000}]})
@@ -309,7 +309,7 @@ with TestClient(A.app) as c:
     plus.jackpot_tick()
     jp2 = {t["key"]: t["amount"] for t in a.get("/api/v2/jackpot").json()["tiers"]}
     check(f"ставка 100 000 пополнила банки (+{jp2['mini'] - jp1['mini']} / +{jp2['major'] - jp1['major']} / +{jp2['grand'] - jp1['grand']})",
-          jp2["mini"] - jp1["mini"] == 300 and jp2["major"] - jp1["major"] == 400 and jp2["grand"] - jp1["grand"] == 500)
+          jp2["mini"] - jp1["mini"] == 100 and jp2["major"] - jp1["major"] == 200 and jp2["grand"] - jp1["grand"] == 300)
     check("повторная обработка не удваивает", plus.jackpot_tick() == 0 and {t["key"]: t["amount"] for t in a.get("/api/v2/jackpot").json()["tiers"]} == jp2)
     b.post("/api/v2/duels/create", {"game": "dice", "amount": 50000})
     plus.jackpot_tick()
@@ -323,14 +323,14 @@ with TestClient(A.app) as c:
     check("срыв джекпота", plus.jackpot_tick() == 1)  # (сам срыв не даёт XP — бонусов уровня тут нет)
     st = a.get("/api/v2/jackpot").json()
     won = st["unseen"][0]
-    check(f"сорван Grand (одна ставка — один уровень): +{won['amount']}", won["tier"] == "grand" and won["amount"] == jp3["grand"] + 5 and a.bal() == ba + won["amount"] + bonus(100, tj), st)  # «Крупный куш» может дать +1000
-    check("банк Grand сброшен до стартового", next(t for t in st["tiers"] if t["key"] == "grand")["amount"] == 500000)
+    check(f"сорван Grand (одна ставка — один уровень): +{won['amount']}", won["tier"] == "grand" and won["amount"] == jp3["grand"] + 3 and a.bal() == ba + won["amount"] + bonus(100, tj), st)  # «Крупный куш» может дать +1000
+    check("банк Grand сброшен до стартового", next(t for t in st["tiers"] if t["key"] == "grand")["amount"] == 10_000_000)
     check("победитель в ленте", st["recent"][0]["name"] == "Алиса")
     check("в журнале вид jackpot", sql("select count(*) from transactions where user_id=100 and kind='jackpot'", fetch=True)[0][0] == 1)
     a.post("/api/v2/jackpot/seen")
     check("окно победы показывается один раз", a.get("/api/v2/jackpot").json()["unseen"] == [])
     JP.RNG = real_rng
-    check("шанс пропорционален ставке и ограничен 5%", JP.chance(50, "mini") == 0 and abs(JP.chance(10000, "mini") - 0.01) < 1e-12 and JP.chance(10**9, "grand") == 0.05)
+    check("шанс пропорционален ставке и ограничен 5%", JP.chance(50, "mini") == 0 and abs(JP.chance(3_000_000, "mini") - 0.01) < 1e-12 and JP.chance(10**10, "grand") == 0.05)
     journal_ok(100, "джекпот")
 
     # ------------------------------------------------------------------

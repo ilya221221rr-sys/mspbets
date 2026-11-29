@@ -22,7 +22,7 @@ from .core import RNG, auth, db, now_iso, one, touch_user, user_lock
 
 router = APIRouter(prefix="/api/v2/games/blackjack")
 
-MAX_BET = 1_000_000
+MAX_BET = core.MAX_BET_GAMES  # максимум 1 млрд PTS (env MAX_BET_GAMES)
 DECKS = 6
 BJ_PAY = 1.5  # блэкджек платит 3:2 -> выплата 2.5 × ставка
 

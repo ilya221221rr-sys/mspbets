@@ -203,16 +203,17 @@ async function open(uid, name, startParam) {
   check('пропуск: 30 уровней, обе дорожки', $$('#w1-pass-body .w1-lv').length === 30 && $$('#w1-pass-body .w1-rw.prem').length === 30);
   const lvl = num(d.querySelector('.w1-pass-lv b').textContent.split('/')[0]);
   check('уровень посчитан по ставкам (≥ 0)', lvl >= 0);
-  check('цена уровней: 1-й — 50K, 2-й — 55K, 30-й — 195K', /^1\s*50K$/.test(d.querySelector('.w1-lv-n').textContent) && /55K/.test($$('.w1-lv-n')[1].textContent) && /195K/.test($$('.w1-lv-n')[29].textContent), $$('.w1-lv-n').slice(0, 2).map((x) => x.textContent).join(','));
-  check('подпись: «Уровень 1 — 50 000 PTS ставок, каждый следующий дороже на 5 000»', /Уровень 1 — 50\s000 PTS ставок, каждый следующий дороже на 5\s000/.test($('w1-pass-body').textContent));
-  sql("INSERT INTO transactions (user_id, amount, balance_after, kind, note, created_at) VALUES (777, -400000, 0, 'bet', 'тест', datetime('now') || '+00:00')");
+  check('цена уровней: 1-й — 500K, 2-й — 550K, 30-й — 1,95M', /^1\s*500K$/.test(d.querySelector('.w1-lv-n').textContent) && /550K/.test($$('.w1-lv-n')[1].textContent) && /1,95M/.test($$('.w1-lv-n')[29].textContent), $$('.w1-lv-n').slice(0, 2).map((x) => x.textContent).join(','));
+  check('подпись: «Уровень 1 — 500 000 PTS ставок, каждый следующий дороже на 50 000»', /Уровень 1 — 500\s000 PTS ставок, каждый следующий дороже на 50\s000/.test($('w1-pass-body').textContent));
+  sql("INSERT INTO transactions (user_id, amount, balance_after, kind, note, created_at) VALUES (777, -4000000, 0, 'bet', 'тест', datetime('now') || '+00:00')");
   await new Promise((r) => setTimeout(r, 16000)); // кэш очков 15 с
   await tab('spass'); await sleep(800);
   const claim = $$('[data-action="w1-pass-claim"]')[0];
   check('после ставок — «Забрать награды»', !!claim, $('w1-pass-body').textContent.slice(0, 200));
   const b5 = bal();
   claim.click(); await sleep(1500);
-  check('401 500 PTS ставок → уровень 6, награды забраны (6 клеток ✓)', bal() > b5 && $$('#w1-pass-body .w1-rw.free.got').length === 6 && /^6/.test(d.querySelector('.w1-pass-lv b').textContent), `${b5} → ${bal()} · ${d.querySelector('.w1-pass-lv b').textContent}`);
+  check('4 001 500 PTS ставок → уровень 6, награды забраны (6 клеток ✓)', bal() > b5 && $$('#w1-pass-body .w1-rw.free.got').length === 6 && /^6/.test(d.querySelector('.w1-pass-lv b').textContent), `${b5} → ${bal()} · ${d.querySelector('.w1-pass-lv b').textContent}`);
+  sql('UPDATE users SET balance=balance+2000000 WHERE user_id=777'); // премиум теперь 1 000 000
   $$('[data-action="w1-pass-buy"]')[0].click(); await sleep(300);
   $('dialog-ok').click(); await sleep(1500);
   check('премиум куплен', /Премиум активен/.test($('w1-pass-body').textContent));

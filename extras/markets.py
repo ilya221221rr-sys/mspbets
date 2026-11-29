@@ -37,7 +37,7 @@ router = APIRouter(prefix="/api/v2/markets")
 
 MARGIN = float(os.getenv("MARKETS_MARGIN", "0.06"))
 MARGIN_CS = float(os.getenv("MARKETS_MARGIN_CS", "0.15"))
-MAX_BET = int(os.getenv("MARKETS_MAX_BET", "1000000"))
+MAX_BET = int(os.getenv("MARKETS_MAX_BET", str(core.MAX_BET_SPORT)))  # максимум 1 млрд PTS
 MAX_ODDS = 101.0
 MIN_PROB = 0.009  # исходы с меньшей вероятностью (кэф > ~100) не показываем
 

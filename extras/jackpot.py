@@ -35,10 +35,12 @@ def _env(name, default):
 
 
 # (ключ, название, стартовый банк, в среднем срывается раз на N поставленных PTS, доля отчислений)
+# Экономика: игроку в среднем возвращается стартовый_банк / N + доля ≈ 0,33% + 0,1…0,3% на уровень (≈1,6% всего),
+# поэтому игры с RTP 97% остаются ниже 100% и баллы не «печатаются». Отчисления — за счёт заведения.
 TIERS = [
-    ("mini", "Mini", _env("JACKPOT_MINI_SEED", 5_000), _env("JACKPOT_MINI_EVERY", 1_000_000), _env("JACKPOT_MINI_RATE", 0.003)),
-    ("major", "Major", _env("JACKPOT_MAJOR_SEED", 50_000), _env("JACKPOT_MAJOR_EVERY", 12_000_000), _env("JACKPOT_MAJOR_RATE", 0.004)),
-    ("grand", "Grand", _env("JACKPOT_GRAND_SEED", 500_000), _env("JACKPOT_GRAND_EVERY", 150_000_000), _env("JACKPOT_GRAND_RATE", 0.005)),
+    ("mini", "Mini", _env("JACKPOT_MINI_SEED", 1_000_000), _env("JACKPOT_MINI_EVERY", 300_000_000), _env("JACKPOT_MINI_RATE", 0.001)),
+    ("major", "Major", _env("JACKPOT_MAJOR_SEED", 5_000_000), _env("JACKPOT_MAJOR_EVERY", 1_500_000_000), _env("JACKPOT_MAJOR_RATE", 0.002)),
+    ("grand", "Grand", _env("JACKPOT_GRAND_SEED", 10_000_000), _env("JACKPOT_GRAND_EVERY", 3_000_000_000), _env("JACKPOT_GRAND_RATE", 0.003)),
 ]
 TIER = {t[0]: t for t in TIERS}
 CAP_SHARE = 0.05  # одна ставка даёт не больше 5% шанса на уровень
@@ -56,6 +58,8 @@ SCHEMA = [
 def init(conn, meta_get, meta_set):
     for key, _, seed, _, _ in TIERS:
         conn.execute("INSERT OR IGNORE INTO jackpot_pools (tier, cents, updated_at) VALUES (?,?,?)", (key, seed * 100, now_iso()))
+        # стартовый банк подняли — текущий банк меньше нового старта поднимаем до него
+        conn.execute("UPDATE jackpot_pools SET cents=?, updated_at=? WHERE tier=? AND cents<?", (seed * 100, now_iso(), key, seed * 100))
     if meta_get(conn, "jp_last_tx") is None:  # старт с текущего момента — без ретро-розыгрышей
         last = one(conn, "SELECT COALESCE(MAX(id), 0) FROM transactions")[0]
         meta_set(conn, "jp_last_tx", str(last))

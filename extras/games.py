@@ -16,7 +16,7 @@ from .core import RNG, all_, auth, db, now_iso, one, touch_user, user_lock
 
 router = APIRouter(prefix="/api/v2/games")
 
-MAX_BET = 1_000_000
+MAX_BET = core.MAX_BET_GAMES  # максимум 1 млрд PTS (env MAX_BET_GAMES)
 
 # ------------------------------- Plinko -------------------------------
 PLINKO_G = {"low": 1.5, "medium": 3.8, "high": 7.0}

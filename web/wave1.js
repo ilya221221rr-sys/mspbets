@@ -22,7 +22,7 @@
   const back = (to, label) => `<button class="back" type="button" data-tab="${to}">← ${label}</button>`;
   const head = (t, p) => `<div class="panel-head"><h2>${t}</h2>${p ? `<p>${p}</p>` : ''}</div>`;
   const navTo = (tab) => $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  const short = (n) => { n = Number(n) || 0; const f = (v) => (Math.round(v * 10) / 10).toString().replace('.', ','); return n >= 1e6 ? f(n / 1e6) + 'M' : n >= 1e3 ? f(n / 1e3) + 'K' : String(n); };
+  const short = (n) => { n = Number(n) || 0; const f = (v, k = 10) => (Math.round(v * k) / k).toString().replace('.', ','); return n >= 1e9 ? f(n / 1e9, 100) + 'B' : n >= 1e6 ? f(n / 1e6, 100) + 'M' : n >= 1e3 ? f(n / 1e3) + 'K' : String(n); };
   const dt = (iso) => { try { return new Date(iso).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (_) { return ''; } };
   const o2 = (v) => Number(v || 0).toFixed(2);
   const loading = '<div class="skeleton"></div><div class="skeleton"></div>';
