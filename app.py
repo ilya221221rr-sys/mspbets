@@ -400,6 +400,8 @@ async def static_cache(request: Request, call_next):
             resp.headers["Cache-Control"] = "no-cache"
     elif p.startswith("/api/"):
         resp.headers.setdefault("Cache-Control", "no-store")
+    elif p == "/":  # index.html: всегда проверять свежесть, иначе Telegram показывает старую версию без новых скриптов
+        resp.headers["Cache-Control"] = "no-cache"
     return resp
 
 
