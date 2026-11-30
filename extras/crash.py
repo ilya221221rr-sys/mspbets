@@ -33,7 +33,7 @@ router = APIRouter()
 GROWTH = 0.10
 EDGE = 0.04
 MAX_CRASH = 1000.0
-MAX_BET = 1_000_000
+MAX_BET = core.MAX_BET_GAMES  # максимум 1 млрд PTS (env MAX_BET_GAMES)
 WAIT_SECONDS = 20.0  # сколько максимум держим long-poll /wait (потом клиент переспрашивает)
 
 ACTIVE = {}  # uid -> раунд (в памяти)
