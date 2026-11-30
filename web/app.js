@@ -162,7 +162,7 @@
   }
 
   // ---------- Матчи ----------
-  // Игрокам сервер отдаёт только открытые матчи ближайших 24 часов; админке (all=true) — все.
+  // Игрокам сервер отдаёт только открытые матчи ближайших 5 суток (EVENTS_WINDOW_HOURS); админке (all=true) — все.
   async function loadEvents(all) {
     const [evs, watch] = await Promise.all([
       api('/api/events' + (all ? '?all=1' : '')),
@@ -172,7 +172,7 @@
     state.watch = watch ? new Set(watch.map((w) => w.event_id)) : (state.watch || new Set());
     renderEvents();
   }
-  const WINDOW_MS = 24 * 36e5;
+  const WINDOW_MS = 120 * 36e5; // 5 суток — как окно сервера и фида (было 24 ч: игроки видели только часть матчей)
   const inWindow = (e) => { if (!e.starts_at) return true; const t = new Date(e.starts_at).getTime(); return isNaN(t) || (t > Date.now() && t - Date.now() <= WINDOW_MS); };
 
   // ---------- Логотипы команд ----------
