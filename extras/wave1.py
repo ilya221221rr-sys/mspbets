@@ -7,10 +7,7 @@ extras/wave1.py — подключение «первой волны» MSP 3.0:
   * comeback.py   — бонус за возвращение (3+ дня без ставок): 100к PTS, с 7 дней + фрибет, с 14 — больше; одно напоминание в Telegram;
   * betcards.py   — ставки на новые рынки в общей «Истории ставок», карточка ставки, «Поделиться» ссылкой;
   * tower.py      — игра «Башня» (9 этажей, 5 сложностей, RTP 97%);
-<<<<<<< HEAD
   * newgames.py   — новогодние игры: Кено, «Подарки под ёлкой», Хай-Лоу;
-=======
->>>>>>> 27dbcbf1076b65fbfeb72a865c6f7303404ee9d1
   * xpcurve.py    — разовый переход на новую кривую опыта профиля с сохранением уровней.
 
 Подключается из extras/__init__.py тремя вызовами: wave1.init(), wave1.register(app), wave1.scheduler().
@@ -24,23 +21,14 @@ import time
 
 from fastapi import APIRouter, Request
 
-<<<<<<< HEAD
 from . import accaperks, betcards, comeback, core, freebets, newgames, plus, seasonpass, tower, xpcurve
-=======
-from . import accaperks, betcards, comeback, core, freebets, plus, seasonpass, tower, xpcurve
->>>>>>> 27dbcbf1076b65fbfeb72a865c6f7303404ee9d1
 from .core import auth, db
 
 log = logging.getLogger("mspbets.wave1")
 router = APIRouter(prefix="/api/v2/wave1")
 
-<<<<<<< HEAD
 ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router, newgames.router)
 SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *newgames.SCHEMA, *xpcurve.SCHEMA]
-=======
-ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router)
-SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *xpcurve.SCHEMA]
->>>>>>> 27dbcbf1076b65fbfeb72a865c6f7303404ee9d1
 TICK = 60
 
 

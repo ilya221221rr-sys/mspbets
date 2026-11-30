@@ -415,11 +415,7 @@ def available(request: Request):
     out = {}
     with db() as conn:
         rows = all_(conn, """SELECT e.id FROM events e JOIN feed_events f ON f.event_id=e.id
-<<<<<<< HEAD
                              WHERE e.status='open' AND f.source='espn' LIMIT 800""")
-=======
-                             WHERE e.status='open' AND f.source='espn' LIMIT 300""")
->>>>>>> 27dbcbf1076b65fbfeb72a865c6f7303404ee9d1
         for (eid,) in rows:
             ev = _event_info(conn, eid)
             if ev and not _started(ev["starts_at"]):
