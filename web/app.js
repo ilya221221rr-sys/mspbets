@@ -115,7 +115,7 @@
     busy: false,
   };
 
-  const SPORT_ICON = { 'CS2': '🎯', 'Dota 2': '🛡️', 'Футбол': '⚽', 'Теннис': '🎾', 'Баскетбол': '🏀', 'Хоккей': '🏒' };
+  const SPORT_ICON = { 'CS2': '🎯', 'Dota 2': '🛡️', 'Футбол': '⚽', 'Теннис': '🎾', 'Баскетбол': '🏀', 'Хоккей': '🏒', 'Американский футбол': '🏈' };
   const fmtStart = (iso) => { try { const d = new Date(iso); const t = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); const today = new Date(); const tm = new Date(today.getTime() + 864e5); const same = (a, b) => a.toDateString() === b.toDateString(); return (same(d, today) ? 'Сегодня' : same(d, tm) ? 'Завтра' : d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })) + ', ' + t; } catch (_) { return 'Приём ставок'; } };
   // Название команд из заголовка матча: «Home — Away» (также «vs», «-», «–»)
   const teamsOf = (title) => {
@@ -232,7 +232,7 @@
     const list = open.filter((e) => state.filter === 'all' || e.sport === state.filter);
 
     // Группировка: вид спорта → турнир/лига. Внутри группы матчи идут по времени начала.
-    const SPORT_ORDER = ['Dota 2', 'CS2', 'Футбол', 'Баскетбол', 'Хоккей', 'Теннис'];
+    const SPORT_ORDER = ['Dota 2', 'CS2', 'Футбол', 'Баскетбол', 'Хоккей', 'Американский футбол', 'Теннис'];
     const sportRank = (s) => { const i = SPORT_ORDER.indexOf(s); return i === -1 ? 99 : i; };
     const t0 = (e) => { const t = e.starts_at ? new Date(e.starts_at).getTime() : 0; return isNaN(t) ? 0 : t; };
     const groups = new Map();

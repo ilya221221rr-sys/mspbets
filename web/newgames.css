@@ -1,0 +1,46 @@
+/* MSPBETS — новогодние игры (web/newgames.js): Кено, Подарки, Хай-Лоу. Только классы ng-/kn-/gf-/hl-. */
+.ng-new { position: absolute; top: 10px; right: 12px; z-index: 1; font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; background: linear-gradient(135deg, #FF5D5D, #FF9A3C); color: #fff; }
+
+/* Кено */
+.kn-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin: 12px 0 8px; }
+.kn-cell { aspect-ratio: 1; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); font-weight: 800; font-size: 13px; color: var(--muted); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .22); transition: transform .12s, background .2s; }
+.kn-cell:active { transform: scale(.92); }
+.kn-cell.on { background: linear-gradient(160deg, #3d6fd9, #25408f); border-color: #8fb4ff; color: #fff; }
+.kn-cell.draw { background: linear-gradient(160deg, #565d80, #2f3350); border-color: #9aa3d4; color: #fff; animation: pop .25s; }
+.kn-cell.hit { background: linear-gradient(160deg, #1d8a68, #0f4a39); border-color: var(--win); color: #fff; animation: pop .25s; box-shadow: 0 0 14px rgba(46, 229, 157, .55); }
+.kn-cell.miss { opacity: .45; }
+.kn-pay { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 6px 0; min-height: 34px; }
+.kn-pl { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
+.kn-pc { display: inline-flex; flex-direction: column; align-items: center; padding: 3px 8px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); line-height: 1.15; }
+.kn-pc b { font-size: 10px; color: var(--muted); font-weight: 700; } .kn-pc i { font-style: normal; font-size: 12px; font-weight: 800; }
+.kn-pc.now { border-color: var(--gold); background: rgba(255, 201, 60, .16); }
+
+/* Подарки */
+.gf-tree { text-align: center; font-size: 46px; line-height: 1; margin-top: 4px; filter: drop-shadow(0 6px 14px rgba(46, 229, 157, .35)); }
+.gf-boxes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 8px 0 10px; }
+.gf-box { position: relative; padding: 16px 6px 12px; border-radius: 18px; background: linear-gradient(170deg, rgba(255, 93, 93, .22), rgba(255, 201, 60, .10)); border: 1px solid rgba(255, 140, 120, .45); display: flex; flex-direction: column; align-items: center; gap: 6px; transition: transform .18s, opacity .2s; }
+.gf-box:active { transform: scale(.95); }
+.gf-ico { font-size: 44px; line-height: 1; } .gf-val { font-family: var(--font-display); font-size: 13px; min-height: 18px; }
+.gf-box.shake { animation: gf-shake .45s infinite; }
+.gf-box.open.good { border-color: var(--win); background: linear-gradient(170deg, rgba(46, 229, 157, .24), rgba(46, 229, 157, .06)); }
+.gf-box.open.empty { border-color: var(--line-2); background: var(--surface-2); }
+.gf-box.open.dim { opacity: .55; }
+.gf-box.open.mine { box-shadow: 0 0 0 2px var(--gold), 0 10px 26px rgba(255, 201, 60, .25); opacity: 1; }
+.gf-prizes { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 10px; }
+@keyframes gf-shake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-6deg) scale(1.04); } 75% { transform: rotate(6deg) scale(1.04); } }
+
+/* Хай-Лоу */
+.hl-table { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 12px 0 6px; padding: 14px 8px; border-radius: 18px; background: radial-gradient(120% 100% at 50% 0, rgba(46, 229, 157, .22), rgba(0, 0, 0, .18)); border: 1px solid var(--line); }
+.hl-hist { display: flex; gap: 6px; min-height: 26px; flex-wrap: wrap; justify-content: center; }
+.hl-chip { font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 8px; background: rgba(255, 255, 255, .92); color: #20243a; } .hl-chip.red { color: #d6264a; } .hl-chip em { font-style: normal; margin-left: 3px; color: #1d8a68; }
+.hl-card { width: 98px; height: 138px; border-radius: 14px; background: #fff; color: #20243a; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 12px 28px rgba(0, 0, 0, .4); }
+.hl-card b { font-family: var(--font-display); font-size: 40px; line-height: 1; } .hl-card i { font-style: normal; font-size: 34px; line-height: 1.1; }
+.hl-card.red { color: #d6264a; }
+.hl-card.back { background: repeating-linear-gradient(45deg, #2b4ea8, #2b4ea8 8px, #3a63c9 8px, #3a63c9 16px); color: #fff; font-size: 38px; font-weight: 800; border: 4px solid #fff; }
+.hl-card.flip { animation: hl-flip .35s; } .hl-card.bad { box-shadow: 0 0 0 3px var(--lose), 0 12px 28px rgba(0, 0, 0, .4); }
+.hl-btns .btn { flex-direction: column; gap: 2px; padding: 12px 8px; font-weight: 800; }
+.hl-btns .btn small { font-size: 11px; font-weight: 600; opacity: .85; }
+.hl-hi { background: linear-gradient(135deg, #1d8a68, #2EE59D); color: #04261b; } .hl-lo { background: linear-gradient(135deg, #c2394f, #FF5D7A); color: #fff; }
+.hl-btns .btn:disabled { opacity: .4; }
+@keyframes hl-flip { from { transform: rotateY(90deg); } to { transform: rotateY(0); } }
+.lite .kn-cell.draw, .lite .kn-cell.hit, .lite .gf-box.shake, .lite .hl-card.flip { animation: none !important; }

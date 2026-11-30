@@ -283,21 +283,21 @@ with TestClient(A.app) as c:
     check("статус фида для админа", adm.get("/api/v2/admin/feed/status").status_code == 200)
     check("статус фида недоступен игроку", u.get("/api/v2/admin/feed/status").status_code == 403)
 
-    print("\n== оптимизация: окно матчей 48 ч, пул соединений, кэш")
+    print("\n== оптимизация: окно матчей 120 ч (5 суток), пул соединений, кэш")
     from datetime import datetime, timedelta, timezone
     iso = lambda h: (datetime.now(timezone.utc) + timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%S+00:00")
     with core.db() as conn:
         ids = {}
-        for tag, st, h in (("soon", "open", 5), ("mid", "open", 40), ("far", "open", 60), ("started", "open", -1), ("closed_soon", "closed", 3)):
+        for tag, st, h in (("soon", "open", 5), ("mid", "open", 100), ("far", "open", 150), ("started", "open", -1), ("closed_soon", "closed", 3)):
             ids[tag] = conn.execute("INSERT INTO events (sport,title,starts_at,status,odds_1,odds_x,odds_2,created_at) VALUES ('Футбол',?,?,?,2,3,2,?)",
                                     (f"W-{tag} — X", iso(h), st, core.now_iso())).lastrowid
         ids["manual"] = conn.execute("INSERT INTO events (sport,title,status,odds_1,odds_x,odds_2,created_at) VALUES ('Футбол','W-manual — X','open',2,3,2,?)", (core.now_iso(),)).lastrowid
     A.invalidate_events()
     pub = {e["title"].split(" — ")[0] for e in u.get("/api/events").json()}
     check("матч через 5 ч виден", "W-soon" in pub, pub)
-    check("матч через 40 ч виден (окно 48 ч)", "W-mid" in pub)
+    check("матч через 100 ч виден (окно 120 ч)", "W-mid" in pub)
     check("ручной матч без даты виден", "W-manual" in pub)
-    check("матч через 60 ч скрыт", "W-far" not in pub)
+    check("матч через 150 ч скрыт", "W-far" not in pub)
     check("начавшийся матч скрыт", "W-started" not in pub)
     check("закрытый матч скрыт у игрока", "W-closed_soon" not in pub)
     adm_all = {e["title"].split(" — ")[0] for e in adm.get("/api/events?all=1").json()}

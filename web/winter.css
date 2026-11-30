@@ -1,0 +1,135 @@
+/* ==========================================================
+   ❄️ Тема «Зима 2026/27» — действует только при <html data-theme="winter"> (см. theme.js).
+   Палитра: полярная ночь, ледяной синий, морозная бирюза, тёплое золото гирлянд и красный акцент Деда Мороза.
+   Всё переопределяется через CSS-переменные, поэтому обычная тема не затрагивается.
+   ========================================================== */
+html[data-theme="winter"] {
+  --bg: #07111F;
+  --bg-2: #0A1829;
+  --surface: #0F1F35;
+  --surface-2: #152A45;
+  --surface-3: #1D3858;
+  --line: rgba(180, 220, 255, .09);
+  --line-2: rgba(180, 220, 255, .17);
+  --text: #F2F8FF;
+  --muted: #8FAECB;
+  --primary: #3E8CFF;
+  --primary-2: #7FE3FF;
+  --grad: linear-gradient(135deg, #2F78FF 0%, #4FC3FF 100%);
+  --gold: #FFD97A;
+  --win: #4CF0B5;
+  --lose: #FF6F8B;
+  --warn: #FFB24D;
+  --xmas-red: #FF4D5E;
+  --xmas-green: #3DDC97;
+}
+html[data-theme="winter"],
+html[data-theme="winter"] body { background: var(--bg); }
+
+/* Небо: северное сияние сверху, ледяной отсвет слева, сугробы внизу */
+html[data-theme="winter"] .bg-fx {
+  background:
+    radial-gradient(560px 360px at 86% -8%, rgba(79, 195, 255, .34), transparent 62%),
+    radial-gradient(520px 340px at 6% 2%, rgba(61, 220, 151, .16), transparent 60%),
+    radial-gradient(460px 360px at -14% 42%, rgba(127, 227, 255, .12), transparent 62%),
+    radial-gradient(560px 300px at 50% 118%, rgba(234, 246, 255, .22), transparent 62%),
+    linear-gradient(180deg, #0B1B33 0%, #07111F 58%, #050C17 100%);
+}
+html[data-theme="winter"] .bg-fx::after {
+  content: ''; position: absolute; left: -10%; right: -10%; top: 0; height: 190px;
+  background: linear-gradient(100deg, transparent 5%, rgba(61, 220, 151, .13) 28%, rgba(79, 195, 255, .16) 52%, rgba(165, 120, 255, .12) 76%, transparent 95%);
+  -webkit-mask-image: linear-gradient(180deg, #000, transparent); mask-image: linear-gradient(180deg, #000, transparent);
+  filter: blur(14px); animation: wt-aurora 14s ease-in-out infinite alternate;
+}
+html.lite[data-theme="winter"] .bg-fx::after { animation: none; filter: none; }
+@keyframes wt-aurora { from { transform: translateX(-6%) skewX(-4deg); opacity: .7; } to { transform: translateX(6%) skewX(5deg); opacity: 1; } }
+
+/* Снег (web/winter.js): поверх контента, но под шапкой, навигацией и окнами */
+#winter-snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 60; pointer-events: none; }
+
+/* Шапка + гирлянда */
+html[data-theme="winter"] .topbar {
+  background: rgba(7, 17, 31, .96);
+  border-bottom: 1px solid rgba(127, 227, 255, .22);
+  box-shadow: 0 8px 24px rgba(47, 120, 255, .08);
+}
+html[data-theme="winter"] .topbar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -9px; height: 9px; pointer-events: none;
+  background:
+    radial-gradient(circle at 6px 3px, #FF4D5E 0 2.6px, transparent 3.4px),
+    radial-gradient(circle at 22px 5px, #FFD97A 0 2.6px, transparent 3.4px),
+    radial-gradient(circle at 38px 3px, #4FC3FF 0 2.6px, transparent 3.4px),
+    radial-gradient(circle at 54px 5px, #3DDC97 0 2.6px, transparent 3.4px);
+  background-size: 64px 9px; background-repeat: repeat-x;
+  filter: drop-shadow(0 0 4px rgba(255, 217, 122, .55));
+  animation: wt-twinkle 2.4s ease-in-out infinite;
+}
+html.lite[data-theme="winter"] .topbar::after { animation: none; filter: none; }
+@keyframes wt-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+
+html[data-theme="winter"] .bottom-nav {
+  background: rgba(7, 17, 31, .97);
+  border-top: 1px solid rgba(127, 227, 255, .22);
+}
+
+/* Колпак Деда Мороза на логотипе */
+html[data-theme="winter"] .brand { position: relative; }
+html[data-theme="winter"] .brand::before {
+  content: ''; position: absolute; left: -5px; top: -8px; width: 26px; height: 20px; z-index: 2; pointer-events: none; transform: rotate(-16deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 20'%3E%3Cpath d='M3 16C4 7 11 1 20 3c-3 2-4 5-3 8l5 5z' fill='%23E8334A'/%3E%3Crect x='1.5' y='13.5' width='23' height='5' rx='2.5' fill='%23fff'/%3E%3Ccircle cx='21' cy='3.6' r='3' fill='%23fff'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+html[data-theme="winter"] .brand-mark { filter: drop-shadow(0 4px 16px rgba(79, 195, 255, .65)); }
+html[data-theme="winter"] #brand-grad stop:first-child { stop-color: #2F78FF; }
+html[data-theme="winter"] #brand-grad stop:last-child { stop-color: #5FD6FF; }
+
+/* Герой: ледяной градиент, морозные узоры, снежинка вместо круга */
+html[data-theme="winter"] .hero {
+  background:
+    radial-gradient(120% 90% at 100% 0, rgba(127, 227, 255, .30), transparent 60%),
+    linear-gradient(135deg, rgba(47, 120, 255, .46), rgba(61, 220, 151, .10) 78%), var(--surface);
+  border-color: rgba(127, 227, 255, .38);
+  box-shadow: 0 14px 40px rgba(47, 120, 255, .22);
+}
+html[data-theme="winter"] .hero::before {
+  width: 150px; height: 150px; right: -18px; top: -26px; border-radius: 0; background: none; opacity: .5;
+  content: '❄'; font-size: 128px; line-height: 150px; text-align: center; color: #D9F3FF; text-shadow: 0 0 30px rgba(127, 227, 255, .8);
+}
+html[data-theme="winter"] .hero::after { background: rgba(234, 246, 255, .12); }
+html[data-theme="winter"] .hero-eyebrow { background: rgba(255, 217, 122, .16); color: #FFD97A; }
+html[data-theme="winter"] .hero p { color: rgba(242, 248, 255, .8); }
+html[data-theme="winter"] .pill-btn { background: rgba(7, 17, 31, .55); border-color: rgba(180, 220, 255, .28); }
+.ny-chip { display: inline-block; margin: 0 0 12px 6px; padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800; background: rgba(255, 77, 94, .2); color: #FFD3D8; border: 1px solid rgba(255, 77, 94, .45); }
+html:not([data-theme="winter"]) .ny-chip { display: none; }
+
+/* Тени и свечения, которые были фиолетовыми */
+html[data-theme="winter"] .btn-primary,
+html[data-theme="winter"] .seg-btn.active { box-shadow: 0 8px 24px rgba(47, 120, 255, .42); }
+html[data-theme="winter"] .odd.selected { box-shadow: 0 8px 24px rgba(47, 120, 255, .5); }
+html[data-theme="winter"] .up-arrow { box-shadow: 0 8px 24px rgba(47, 120, 255, .5); }
+html[data-theme="winter"] .chip.active { background: rgba(62, 140, 255, .25); }
+html[data-theme="winter"] .nav-btn.active .ico { filter: drop-shadow(0 0 8px rgba(127, 227, 255, .7)); }
+html[data-theme="winter"] .sheet { box-shadow: 0 -20px 60px rgba(47, 120, 255, .22); border-top-color: rgba(127, 227, 255, .4); }
+html[data-theme="winter"] .modal { background: rgba(3, 9, 18, .86); }
+html[data-theme="winter"] .dialog { border-color: rgba(127, 227, 255, .35); box-shadow: 0 20px 60px rgba(47, 120, 255, .18); }
+html[data-theme="winter"] .crash-stage { background: linear-gradient(180deg, rgba(79, 195, 255, .12), rgba(7, 17, 31, 0) 70%), var(--surface); }
+html[data-theme="winter"] .wallet { border-color: rgba(255, 217, 122, .38); }
+html[data-theme="winter"] .input:focus,
+html[data-theme="winter"] input:focus,
+html[data-theme="winter"] textarea:focus { border-color: #4FC3FF; outline: none; box-shadow: 0 0 0 3px rgba(79, 195, 255, .24); }
+html[data-theme="winter"] .news-card:active { border-color: #4FC3FF; }
+html[data-theme="winter"] .news-date { color: #7FE3FF; }
+html[data-theme="winter"] .update-badge { background: var(--grad); color: #fff; }
+
+/* Карточки матчей и игр — иней по верхней кромке */
+html[data-theme="winter"] .match,
+html[data-theme="winter"] .gcard { position: relative; border-color: rgba(180, 220, 255, .15); }
+html[data-theme="winter"] .match::before,
+html[data-theme="winter"] .gcard::before {
+  content: ''; position: absolute; left: 14px; right: 14px; top: 0; height: 2px; border-radius: 0 0 4px 4px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(234, 246, 255, .75), transparent); opacity: .55;
+}
+html[data-theme="winter"] .hub-card { border-color: rgba(180, 220, 255, .16); }
+html[data-theme="winter"] .panel-head h2::after { content: ' ❄'; font-size: .7em; opacity: .75; }
+
+/* Новые игры — гирлянда на карточках хаба */
+html[data-theme="winter"] .hub-card .ng-new { background: linear-gradient(135deg, #FF4D5E, #FFB24D); }

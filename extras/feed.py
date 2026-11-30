@@ -9,8 +9,12 @@ extras/feed.py — автоматическая загрузка матчей и
      линии букмекеров, поэтому кэфы считает модель из extras/esports_odds.py (Эло по картам, формат
      bo1/bo3/bo5, ничья в bo2, маржа ESPORTS_MARGIN ≈ 7% как у BetBoom / Winline).
 
+Зима 2026/27: лиг стало больше (~30 вместо 9), окно — 5 суток, лимиты выше, а матчи БЕЗ линий букмекеров больше не отбрасываются —
+кэфы для них считает модель по рекордам команд (parse_model_odds, переключатель FEED_MODEL_ODDS=0).
+Раньше в ленту попадало ≈35 матчей: за 48 часов в 9 лигах было всего ~34 игры, и у половины ESPN не отдаёт линий.
+
 Что делает:
-  * каждые FEED_SYNC_MINUTES добавляет новые матчи (ближайшие FEED_WINDOW_HOURS часов, по умолчанию 48) и обновляет кэфы
+  * каждые FEED_SYNC_MINUTES добавляет новые матчи (ближайшие FEED_WINDOW_HOURS часов, по умолчанию 120 = 5 суток) и обновляет кэфы
     (рост кэфа → уведомления подписчикам 🔔);
   * закрывает приём ставок в момент начала матча (starts_at);
   * после окончания сам рассчитывает матч (тот же код, что и админский расчёт) и шлёт игрокам
@@ -20,6 +24,7 @@ extras/feed.py — автоматическая загрузка матчей и
 import asyncio
 import logging
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -34,12 +39,13 @@ router = APIRouter(prefix="/api/v2/admin/feed")
 
 ENABLED = os.getenv("FEED_ENABLED", "1") not in ("0", "false", "False", "")
 SYNC_MIN = max(5, int(os.getenv("FEED_SYNC_MINUTES", "20")))
-# Окно загрузки: берём только матчи, которые начнутся в ближайшие FEED_WINDOW_HOURS часов (по умолчанию 48).
+# Окно загрузки: берём только матчи, которые начнутся в ближайшие FEED_WINDOW_HOURS часов (по умолчанию 120 = 5 суток).
 # (старая переменная FEED_DAYS больше не используется)
-WINDOW_H = max(1, int(os.getenv("FEED_WINDOW_HOURS", "48")))
+WINDOW_H = max(1, int(os.getenv("FEED_WINDOW_HOURS", "120")))
 MARGIN = float(os.getenv("FEED_MARGIN", "0.06"))
-PER_LEAGUE = int(os.getenv("FEED_PER_LEAGUE", "12"))
-MAX_OPEN = int(os.getenv("FEED_MAX_OPEN", "100"))
+PER_LEAGUE = int(os.getenv("FEED_PER_LEAGUE", "40"))
+MAX_OPEN = int(os.getenv("FEED_MAX_OPEN", "400"))
+MODEL_ODDS = os.getenv("FEED_MODEL_ODDS", "1") not in ("0", "false", "False", "")  # кэфы по рекордам, если у ESPN нет линий
 BROADCAST = os.getenv("FEED_BROADCAST", "0") in ("1", "true", "True")
 PANDA_TOKEN = os.getenv("PANDASCORE_TOKEN", "")
 PANDA_PAGES = max(1, min(10, int(os.getenv("ESPORTS_HISTORY_PAGES", "6"))))  # по 100 матчей истории на игру
@@ -49,6 +55,7 @@ ESPN = "https://site.api.espn.com/apis/site/v2/sports/{path}/scoreboard"
 
 # (путь ESPN, вид спорта в приложении, лига, есть ли ничья)
 LEAGUES = [
+    # футбол — топ-5 и еврокубки
     ("soccer/eng.1", "Футбол", "Англия · АПЛ", True),
     ("soccer/esp.1", "Футбол", "Испания · Ла Лига", True),
     ("soccer/ita.1", "Футбол", "Италия · Серия A", True),
@@ -56,8 +63,36 @@ LEAGUES = [
     ("soccer/fra.1", "Футбол", "Франция · Лига 1", True),
     ("soccer/uefa.champions", "Футбол", "Лига чемпионов", True),
     ("soccer/uefa.europa", "Футбол", "Лига Европы", True),
+    ("soccer/uefa.europa.conf", "Футбол", "Лига конференций", True),
+    # футбол — вторые дивизионы и кубки
+    ("soccer/eng.2", "Футбол", "Англия · Чемпионшип", True),
+    ("soccer/eng.fa", "Футбол", "Англия · Кубок FA", True),
+    ("soccer/eng.league_cup", "Футбол", "Англия · Кубок лиги", True),
+    ("soccer/esp.2", "Футбол", "Испания · Сегунда", True),
+    ("soccer/esp.copa_del_rey", "Футбол", "Испания · Кубок короля", True),
+    ("soccer/ger.2", "Футбол", "Германия · 2. Бундеслига", True),
+    ("soccer/ger.dfb_pokal", "Футбол", "Германия · Кубок", True),
+    ("soccer/ita.2", "Футбол", "Италия · Серия B", True),
+    ("soccer/ita.coppa_italia", "Футбол", "Италия · Кубок", True),
+    ("soccer/fra.coupe_de_france", "Футбол", "Франция · Кубок", True),
+    # футбол — другие страны
+    ("soccer/ned.1", "Футбол", "Нидерланды · Эредивизи", True),
+    ("soccer/por.1", "Футбол", "Португалия · Примейра", True),
+    ("soccer/tur.1", "Футбол", "Турция · Суперлига", True),
+    ("soccer/rus.1", "Футбол", "Россия · РПЛ", True),
+    ("soccer/bel.1", "Футбол", "Бельгия · Про-лига", True),
+    ("soccer/sco.1", "Футбол", "Шотландия · Премьершип", True),
+    ("soccer/usa.1", "Футбол", "США · MLS", True),
+    ("soccer/mex.1", "Футбол", "Мексика · Лига MX", True),
+    ("soccer/bra.1", "Футбол", "Бразилия · Серия A", True),
+    ("soccer/arg.1", "Футбол", "Аргентина · Примера", True),
+    ("soccer/conmebol.libertadores", "Футбол", "Кубок Либертадорес", True),
+    ("soccer/fifa.friendly", "Футбол", "Товарищеские матчи", True),
+    # зимние виды спорта
     ("basketball/nba", "Баскетбол", "NBA", False),
+    ("basketball/mens-college-basketball", "Баскетбол", "NCAA · студенческий баскетбол", False),
     ("hockey/nhl", "Хоккей", "NHL", False),
+    ("football/nfl", "Американский футбол", "NFL", False),
 ]
 if os.getenv("FEED_LEAGUES"):  # например FEED_LEAGUES="soccer/eng.1,basketball/nba"
     _only = {x.strip() for x in os.getenv("FEED_LEAGUES").split(",")}
@@ -94,6 +129,58 @@ def with_margin(decimals):
     probs = [1 / d for d in decimals]
     s = sum(probs)
     return [max(1.05, round(1 / ((p / s) * (1 + MARGIN)), 2)) for p in probs]
+
+
+def _record(team):
+    """Рекорд «всего» из ESPN: [W, D, L] (футбол), [W, L, OTL] (NHL) или [W, L] (NBA/NFL)."""
+    for r in team.get("records") or []:
+        if r.get("type") == "total" or r.get("name") == "overall":
+            nums = [int(x) for x in re.findall(r"\d+", r.get("summary") or "")]
+            if nums:
+                return nums
+    return None
+
+
+def _strength(nums, has_draw):
+    """Сглаженная доля набранных очков (0..1) и число сыгранных матчей. Нет данных → 0.5."""
+    if not nums:
+        return 0.5, 0
+    if has_draw and len(nums) >= 3:
+        w, d, l = nums[:3]
+        g, pts = w + d + l, w + 0.5 * d
+    elif len(nums) >= 3:  # NHL: поражение в овертайме — четверть победы
+        w, l, otl = nums[:3]
+        g, pts = w + l + otl, w + 0.25 * otl
+    else:
+        w, l = nums[:2]
+        g, pts = w + l, w
+    prior = 4.0  # «4 воображаемых матча на 50%» — не даёт кэфам улетать после 1–2 игр
+    return (pts + prior * 0.5) / (g + prior), g
+
+
+def parse_model_odds(comp, has_draw):
+    """Кэфы по рекордам команд, когда у ESPN нет линий. Log5 + домашнее поле (+ ничья в футболе), своя маржа сверху.
+    Если ни у одной команды нет рекорда (кубок, начало сезона) — None: матч без данных не публикуем."""
+    teams = {c.get("homeAway"): c for c in comp.get("competitors", [])}
+    if "home" not in teams or "away" not in teams:
+        return None
+    sh, gh = _strength(_record(teams["home"]), has_draw)
+    sa, ga = _strength(_record(teams["away"]), has_draw)
+    if gh + ga < 4:
+        return None
+    p = sh * (1 - sa) / (sh * (1 - sa) + sa * (1 - sh))
+    k = (1.30 if has_draw else 1.15) * p / (1 - p)  # домашнее поле
+    p = k / (1 + k)
+    if has_draw:
+        d = 0.29 - 0.16 * abs(2 * p - 1)  # чем неравнее соперники, тем реже ничья (13–29%)
+        probs = [(1 - d) * p, d, (1 - d) * (1 - p)]
+    else:
+        probs = [p, 1 - p]
+    probs = [min(0.9, max(0.05, x)) for x in probs]
+    out = with_margin([1 / x for x in probs])
+    if not out:
+        return None
+    return (out[0], out[1], out[2]) if has_draw else (out[0], None, out[1])
 
 
 def _pick(d):
@@ -168,12 +255,15 @@ def parse_event(e, has_draw):
     teams = {c.get("homeAway"): c for c in comp.get("competitors", [])}
     if "home" not in teams or "away" not in teams:
         return None
+    odds = parse_espn_odds(comp, has_draw)
+    if not odds and MODEL_ODDS:
+        odds = parse_model_odds(comp, has_draw)
     return {
         "id": str(e["id"]), "home": teams["home"]["team"]["displayName"], "away": teams["away"]["team"]["displayName"],
         "home_logo": _logo(teams["home"]["team"]), "away_logo": _logo(teams["away"]["team"]),
         "start": datetime.fromisoformat(e["date"].replace("Z", "+00:00")).astimezone(timezone.utc),
         "state": (e.get("status") or {}).get("type", {}).get("state"),
-        "odds": parse_espn_odds(comp, has_draw), "comp": comp,
+        "odds": odds, "comp": comp,
     }
 
 
@@ -254,11 +344,26 @@ def sync_once():
     errors, notes = [], []
     now = _now()
     d1, d2 = now - timedelta(hours=1), now + timedelta(hours=WINDOW_H)
-    for path, sport, league, has_draw in LEAGUES:
+    def _load(item):  # сеть — параллельно (по 4 лиги), запись в БД — потом по очереди
+        path, _sport, _league, has_draw = item
         try:
             events = espn_fetch(path, d1, d2)
             parsed = [p for p in (parse_event(e, has_draw) for e in events) if p and p["state"] == "pre" and p["odds"] and now < p["start"] <= d2]
             parsed.sort(key=lambda p: p["start"])
+            return item, parsed, None
+        except Exception as e:
+            return item, [], e
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        loaded = list(ex.map(_load, LEAGUES))
+    for (path, sport, league, _hd), parsed, err in loaded:
+        if err:
+            errors.append(f"{path}: {err}")
+            log.warning("ESPN %s: %s", path, err)
+            continue
+        try:
             with db() as conn:
                 for p in parsed[:PER_LEAGUE]:
                     _upsert(conn, "espn", f"espn:{path}:{p['id']}", sport, league, path, p["home"], p["away"], p["start"], p["odds"], stats, notes,
