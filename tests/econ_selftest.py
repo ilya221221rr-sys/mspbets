@@ -219,7 +219,10 @@ with TestClient(A.app) as c:
     t = {x["key"]: x for x in st["tiers"]}
     check("стартовые банки: Grand 10 млн, Major 5 млн, Mini 1 млн", {k: v["seed"] for k, v in t.items()} == {"grand": 10_000_000, "major": 5_000_000, "mini": 1_000_000})
     check("отчисления: Grand 0,3%, Major 0,2%, Mini 0,1%", {k: v["rate_pct"] for k, v in t.items()} == {"grand": 0.3, "major": 0.2, "mini": 0.1}, {k: v["rate_pct"] for k, v in t.items()})
-    check("частота срывов прежняя: Mini — 1 млн, Major — 12 млн, Grand — 150 млн", {k: v["every"] for k, v in t.items()} == {"mini": 1_000_000, "major": 12_000_000, "grand": 150_000_000})
+    check("частота срывов в 5 раз реже: Mini — 5 млн, Major — 60 млн, Grand — 750 млн", {k: v["every"] for k, v in t.items()} == {"mini": 5_000_000, "major": 60_000_000, "grand": 750_000_000})
+    caps = {k: jackpot.chance(BILLION, k) for k in ("mini", "major", "grand")}
+    check("одна ставка (даже 1 млрд) — не больше 1% шанса на уровень", all(abs(v - 0.01) < 1e-12 for v in caps.values()), caps)
+    check("маленькая ставка — шанс пропорционален: 50 000 на Mini = 1%", abs(jackpot.chance(50_000, "mini") - 0.01) < 1e-12 and abs(jackpot.chance(10_000, "mini") - 0.002) < 1e-12)
     sql("UPDATE jackpot_pools SET cents=500000*100 WHERE tier='grand'")  # как было до обновления
     sql("UPDATE jackpot_pools SET cents=20000000*100 WHERE tier='mini'")  # уже вырос выше нового старта
     with core.db() as conn:
