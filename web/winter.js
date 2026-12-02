@@ -2,7 +2,8 @@
    ❄️ Зимняя тема — «живые» элементы: снегопад, отсчёт до Нового года, поздравление.
    Работает только при <html data-theme="winter"> (см. theme.js). Всё лёгкое:
    * снег — один <canvas>, ~40 снежинок, 30 кадров/с, на паузе когда вкладка скрыта;
-   * на слабых устройствах (html.lite) и при «уменьшить анимацию» снег не рисуется;
+   * на слабых телефонах (html.lite) и при «уменьшить анимацию» — лёгкий снег: меньше снежинок, медленнее, 24 кадра/с
+     (раньше в этом случае снег не рисовался вовсе, а html.lite ставится почти на всех телефонах — снега там не было);
    * отсчёт обновляется раз в 30 секунд.
    Выключить снег отдельно: добавьте ?snow=0 в адрес (запомнится на сессию).
    ========================================================== */
@@ -24,21 +25,23 @@
     var cv = document.createElement('canvas');
     cv.id = 'winter-snow'; cv.setAttribute('aria-hidden', 'true');
     document.body.appendChild(cv);
-    var g = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(window.devicePixelRatio || 1, 2), flakes = [], last = 0, raf = 0;
+    var light = reduce || root.classList.contains('lite');
+    var g = cv.getContext('2d'), W = 0, H = 0, dpr = light ? 1 : Math.min(window.devicePixelRatio || 1, 2), flakes = [], last = 0, raf = 0;
+    var STEP = light ? 42 : 33, SPEED = reduce ? 0.45 : 1;
     function size() {
       W = window.innerWidth; H = window.innerHeight;
       cv.width = W * dpr; cv.height = H * dpr; g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      var n = Math.max(22, Math.min(46, Math.round(W / 11)));
+      var n = light ? Math.max(16, Math.min(26, Math.round(W / 16))) : Math.max(22, Math.min(46, Math.round(W / 11)));
       while (flakes.length < n) flakes.push(mk(true));
       flakes.length = n;
     }
     function mk(any) {
-      return { x: Math.random() * W, y: any ? Math.random() * H : -8, r: 0.8 + Math.random() * 2.2, v: 18 + Math.random() * 38, d: Math.random() * 6.28, s: 0.4 + Math.random() * 0.9 };
+      return { x: Math.random() * W, y: any ? Math.random() * H : -8, r: 0.8 + Math.random() * 2.2, v: (18 + Math.random() * 38) * SPEED, d: Math.random() * 6.28, s: 0.4 + Math.random() * 0.9 };
     }
     function frame(t) {
       raf = requestAnimationFrame(frame);
-      if (root.classList.contains('lite') || document.hidden) { if (root.classList.contains('lite')) g.clearRect(0, 0, W, H); return; }
-      if (t - last < 33) return;
+      if (document.hidden) return;
+      if (t - last < STEP) return;
       var dt = Math.min(0.1, (t - last) / 1000 || 0.033); last = t;
       g.clearRect(0, 0, W, H);
       for (var i = 0; i < flakes.length; i++) {
@@ -82,7 +85,7 @@
 
   function boot() {
     startHero();
-    if (!snowOff && !reduce) startSnow();
+    if (!snowOff) startSnow();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
