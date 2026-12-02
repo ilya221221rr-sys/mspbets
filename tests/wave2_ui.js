@@ -96,9 +96,10 @@ async function open(uid, name, query = '', ls = {}) {
 
   console.log('\n== босс недели');
   const week = (await asUser(uid, 'Игрок').get('/api/v2/w2/summary')).boss.week;
-  sql(`INSERT OR REPLACE INTO w2_boss (user_id, week, dmg) VALUES (${uid}, '${week}', 3500000)`);
+  sql(`INSERT OR REPLACE INTO w2_boss (user_id, week, dmg) VALUES (${uid}, '${week}', 6000000)`);
   await M.showTab('w2-boss'); await sleep(1500);
-  check('экран босса: этап 3 из 5, нанесено 3 500 000', /Этап 3 из 5/.test($('w2-boss-body').textContent) && /3\s500\s000/.test($('w2-boss-body').textContent), $('w2-boss-body').textContent.slice(0, 200));
+  check('экран босса: этап 3 из 5, нанесено 6 000 000', /Этап 3 из 5/.test($('w2-boss-body').textContent) && /6\s000\s000/.test($('w2-boss-body').textContent), $('w2-boss-body').textContent.slice(0, 200));
+  check('правила урона: ставка, выигрыш +50%', /выигрыш — ещё \+50% от ставки/.test($('w2-boss-body').textContent));
   const claims = $$('#w2-boss [data-action="w2-boss-claim"]');
   check('две кнопки «Забрать» (этапы 1 и 2)', claims.length === 2, claims.length);
   const b0 = bal();
