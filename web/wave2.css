@@ -1,0 +1,80 @@
+/* ==========================================================
+   MSPBETS — MSP 4.0: карты усилений, босс недели, режим недели, мастерство (web/wave2.js)
+   Все классы с префиксом w2- — ничего из старых стилей не переопределяется.
+   ========================================================== */
+.w2-week { display: flex; gap: 12px; align-items: center; margin: 0 0 12px; padding: 12px 14px; border-radius: var(--r-lg);
+  background: linear-gradient(110deg, rgba(255, 196, 0, .16), rgba(178, 107, 255, .14)); border: 1px solid rgba(255, 196, 0, .35); }
+.w2-week .w2-wi { font-size: 30px; line-height: 1; }
+.w2-week b { display: block; font-size: 14px; }
+.w2-week small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.w2-week .w2-left { margin-left: auto; font-size: 11px; font-weight: 800; color: var(--gold); white-space: nowrap; }
+
+.w2-dot { position: absolute; top: 10px; right: 12px; z-index: 1; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  background: var(--lose); color: #fff; font-size: 11px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.w2-hpmini { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 6px; position: relative; z-index: 1; }
+.w2-hpmini i { display: block; height: 100%; background: linear-gradient(90deg, #ff4d4d, #ff9a3d); border-radius: 99px; transition: width .5s; }
+
+/* босс */
+.w2-boss { text-align: center; padding: 18px 14px; }
+.w2-boss-ico { font-size: 72px; line-height: 1.1; display: inline-block; animation: w2-bob 2.6s ease-in-out infinite; filter: drop-shadow(0 8px 18px rgba(255, 77, 77, .35)); }
+.w2-boss.dead .w2-boss-ico { animation: none; filter: grayscale(1); opacity: .55; }
+@keyframes w2-bob { 0%, 100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-6px) rotate(2deg); } }
+.w2-boss h3 { margin: 6px 0 2px; font-size: 20px; }
+.w2-boss .w2-sub { color: var(--muted); font-size: 12px; }
+.w2-hp { height: 14px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; margin: 14px 0 6px; border: 1px solid var(--line); }
+.w2-hp i { display: block; height: 100%; background: linear-gradient(90deg, #ff3b3b, #ff9a3d); transition: width .6s; }
+.w2-hp-t { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.w2-stage { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.w2-stage:first-child { border-top: 0; }
+.w2-stage .w2-sn { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 800;
+  background: var(--surface-2); border: 1px solid var(--line); flex: none; }
+.w2-stage.ready .w2-sn { background: var(--win); color: #06140c; border-color: transparent; }
+.w2-stage.claimed .w2-sn { background: var(--surface-3); color: var(--muted); }
+.w2-stage .w2-st { flex: 1; min-width: 0; font-size: 12.5px; }
+.w2-stage .w2-st small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+
+/* карты */
+.w2-rar-common { --rar: #9aa4b8; } .w2-rar-rare { --rar: #4fa3ff; } .w2-rar-epic { --rar: #b26bff; } .w2-rar-legendary { --rar: #ffb020; }
+.w2-tag { display: inline-block; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 99px; color: #fff; background: var(--rar, #9aa4b8); }
+.w2-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.w2-card { position: relative; border-radius: var(--r-lg); padding: 12px; background: var(--surface); border: 1.5px solid var(--rar, var(--line));
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .2) inset, 0 6px 18px -10px var(--rar, transparent); display: flex; flex-direction: column; gap: 6px; }
+.w2-card .w2-ci { font-size: 30px; line-height: 1; }
+.w2-card b { font-size: 13px; }
+.w2-card p { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.35; flex: 1; }
+.w2-card .w2-cnt { position: absolute; top: 8px; right: 10px; font-weight: 800; font-size: 12px; color: var(--rar); }
+.w2-active { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); margin-bottom: 8px;
+  background: var(--surface); border: 1.5px dashed var(--rar, var(--line)); }
+.w2-active .w2-ci { font-size: 26px; }
+.w2-active .w2-at { flex: 1; min-width: 0; font-size: 12.5px; }
+.w2-active .w2-at small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.w2-daily { display: flex; align-items: center; gap: 12px; }
+.w2-daily .w2-gift { font-size: 38px; animation: w2-bob 2s ease-in-out infinite; }
+.w2-daily.off .w2-gift { animation: none; opacity: .5; }
+.w2-recent { font-size: 12px; display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
+.w2-recent:first-child { border-top: 0; }
+
+/* окно «выпала карта» */
+.w2-reveal { position: fixed; inset: 0; z-index: 400; background: rgba(4, 6, 14, .82); display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 14px; padding: 24px; animation: w2-fade .2s ease; }
+.w2-reveal .w2-row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.w2-reveal .w2-card { width: 150px; animation: w2-flip .55s cubic-bezier(.2, .9, .3, 1.3) both; }
+.w2-reveal .w2-card:nth-child(2) { animation-delay: .12s; } .w2-reveal .w2-card:nth-child(3) { animation-delay: .24s; }
+.w2-reveal h3 { margin: 0; font-size: 18px; text-align: center; }
+@keyframes w2-fade { from { opacity: 0; } }
+@keyframes w2-flip { from { transform: rotateY(90deg) scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* мастерство */
+.w2-m { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.w2-m:first-child { border-top: 0; }
+.w2-m .w2-mi { width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; font-size: 22px; flex: none; position: relative; }
+.w2-m .w2-mi em { position: absolute; bottom: -4px; right: -4px; font-style: normal; font-size: 10px; font-weight: 800; background: var(--primary); color: #fff; border-radius: 99px; padding: 1px 5px; }
+.w2-m .w2-mt { flex: 1; min-width: 0; font-size: 13px; }
+.w2-m .w2-mt small { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; }
+.w2-bar { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 5px; }
+.w2-bar i { display: block; height: 100%; background: var(--grad, var(--primary)); border-radius: 99px; }
+.w2-title { font-size: 10px; font-weight: 800; color: var(--gold); margin-left: 4px; }
+
+/* админка */
+.w2-adm-stats { font-size: 12px; line-height: 1.6; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2); margin-bottom: 8px; }
+.w2-danger { background: var(--lose) !important; color: #fff !important; }
