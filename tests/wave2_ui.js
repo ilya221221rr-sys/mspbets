@@ -99,7 +99,7 @@ async function open(uid, name, query = '', ls = {}) {
   sql(`INSERT OR REPLACE INTO w2_boss (user_id, week, dmg) VALUES (${uid}, '${week}', 6000000)`);
   await M.showTab('w2-boss'); await sleep(1500);
   check('экран босса: этап 3 из 5, нанесено 6 000 000', /Этап 3 из 5/.test($('w2-boss-body').textContent) && /6\s000\s000/.test($('w2-boss-body').textContent), $('w2-boss-body').textContent.slice(0, 200));
-  check('правила урона: ставка, выигрыш +50%', /выигрыш — ещё \+50% от ставки/.test($('w2-boss-body').textContent));
+  check('правила урона: 30% ставки, выигрыш +50%', /идёт 30% от суммы ставки, выигрыш — ещё \+50% к этому урону/.test($('w2-boss-body').textContent));
   const claims = $$('#w2-boss [data-action="w2-boss-claim"]');
   check('две кнопки «Забрать» (этапы 1 и 2)', claims.length === 2, claims.length);
   const b0 = bal();

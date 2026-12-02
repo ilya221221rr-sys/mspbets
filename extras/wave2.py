@@ -102,7 +102,7 @@ def _damage(conn, rds, txs, mode, win, out):
         week = w2base.week_key(w2base.parse(at))
         if kind == "bet":
             if -int(amount) > 0:
-                out[(uid, week)] += -int(amount) * k
+                out[(uid, week)] += boss.dmg_bet(-int(amount)) * k
         else:
             stake = stakes[tid] = _win_stake(conn, ref)
             if stake and int(amount) > stake:
@@ -116,7 +116,7 @@ def recompute_week():
     Считаем те же записи, что уже обработала сверка (до её курсоров). Если wave2 запущена
     на этой же неделе — с момента первой активности wave2 (раньше урон не начислялся)."""
     with db() as conn:
-        if plus.meta_get(conn, "w2_dmg_v2"):
+        if plus.meta_get(conn, "w2_dmg_v3"):
             return 0
         week = w2base.week_key()
         ws = w2base.week_bounds()[0].isoformat()
@@ -139,7 +139,7 @@ def recompute_week():
             _damage(conn, rds, txs, weekmode.key_for(conn, plus.meta_get), win, new)
         old = {u: d for u, d in all_(conn, "SELECT user_id, dmg FROM w2_boss WHERE week=?", (week,))}
         # ---- запись ----
-        plus.meta_set(conn, "w2_dmg_v2", week)
+        plus.meta_set(conn, "w2_dmg_v3", week)
         if since:
             conn.execute("DELETE FROM w2_boss WHERE week=?", (week,))
             boss.add_damage(conn, {k: v for k, v in new.items() if k[1] == week})
