@@ -5,7 +5,8 @@
    * на слабых телефонах (html.lite) и при «уменьшить анимацию» — лёгкий снег: меньше снежинок, медленнее, 24 кадра/с
      (раньше в этом случае снег не рисовался вовсе, а html.lite ставится почти на всех телефонах — снега там не было);
    * отсчёт обновляется раз в 30 секунд.
-   Выключить снег отдельно: добавьте ?snow=0 в адрес (запомнится на сессию).
+   Выключить снег: переключатель «❄️ Снежинки» в профиле (запоминается на устройстве, web/wave2.js)
+   или ?snow=0 в адресе (на сессию). Управление из других скриптов: window.MSP_WINTER.setSnow(true/false).
    ========================================================== */
 (function () {
   'use strict';
@@ -17,8 +18,9 @@
   try {
     var qs = new URLSearchParams(location.search).get('snow');
     if (qs === '0') sessionStorage.setItem('msp_snow', '0'); else if (qs === '1') sessionStorage.removeItem('msp_snow');
-    snowOff = sessionStorage.getItem('msp_snow') === '0';
+    snowOff = sessionStorage.getItem('msp_snow') === '0' || localStorage.getItem('msp_snow_pref') === '0';
   } catch (e) {}
+  var stopSnow = null;
   var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function startSnow() {
@@ -56,7 +58,18 @@
     }
     size(); window.addEventListener('resize', size, { passive: true });
     raf = requestAnimationFrame(frame);
+    return function () { cancelAnimationFrame(raf); window.removeEventListener('resize', size); if (cv.parentNode) cv.parentNode.removeChild(cv); };
   }
+  // переключатель в профиле: включить/выключить снег сразу и запомнить на устройстве
+  window.MSP_WINTER = {
+    snow: function () { return !!stopSnow; },
+    setSnow: function (on) {
+      try { localStorage.setItem('msp_snow_pref', on ? '1' : '0'); sessionStorage.removeItem('msp_snow'); } catch (e) {}
+      if (on && !stopSnow) stopSnow = startSnow();
+      else if (!on && stopSnow) { stopSnow(); stopSnow = null; }
+      return !!stopSnow;
+    },
+  };
 
   // ---------------- отсчёт до Нового года ----------------
   var NY = new Date(2027, 0, 1, 0, 0, 0);
@@ -85,7 +98,7 @@
 
   function boot() {
     startHero();
-    if (!snowOff) startSnow();
+    if (!snowOff) stopSnow = startSnow();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();
