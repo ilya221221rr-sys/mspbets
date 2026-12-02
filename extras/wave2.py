@@ -11,11 +11,11 @@ extras/wave2.py — подключение «второй волны» (MSP 4.0)
 Только новые таблицы w2_* (CREATE TABLE IF NOT EXISTS), старые таблицы, игры и расчёт ставок не меняются:
 фоновая сверка раз в минуту читает НОВЫЕ записи журнала (transactions: bet / win) и раунды игр
 (game_rounds) после своих курсоров (plus_meta: w2_tx, w2_rd) и по ним начисляет урон боссу, опыт
-мастерства, бонусы режима недели и «Огненного часа», выпадение карт. Сначала все чтения, потом
+мастерства, бонусы режима недели и «Огненного часа», выпадение карт. Урон = сумма ставки, выигрыш —
+ещё +50% ставки (extras/boss.py). Сначала все чтения, потом
 одна короткая транзакция записи (сервер Render free / Turso). Отключается так же, как plus: PLUS_BG=0.
 """
 import asyncio
-import json
 import logging
 import time
 from collections import defaultdict
@@ -69,21 +69,83 @@ def summary(request: Request):
 # --------------------------------------------------------------------------
 # Фоновая сверка
 # --------------------------------------------------------------------------
-def _floor(detail):
-    try:
-        return int((json.loads(detail) or {}).get("floor") or 0)
-    except Exception:
-        return 0
+_STAKE_SQL = (("pred:", "SELECT points FROM predictions WHERE id=?"), ("bet:", "SELECT amount FROM bets WHERE id=?"),
+              ("mbet:", "SELECT amount FROM market_bets WHERE id=?"), ("mx:", "SELECT amount FROM mx_bets WHERE id=?"))
 
 
-def _stake_of(conn, ref):
-    if ref.startswith("bet:"):
-        r = one(conn, "SELECT amount FROM bets WHERE id=?", (int(ref[4:]),))
-    elif ref.startswith("mx:"):
-        r = one(conn, "SELECT amount FROM mx_bets WHERE id=?", (int(ref[3:]),))
-    else:
-        r = None
-    return int(r[0]) if r else None
+def _win_stake(conn, ref):
+    """Сумма ставки по ссылке записи «выигрыш» (одинар, старый экспресс, рынок, экспресс+)."""
+    for pre, q in _STAKE_SQL:
+        if ref.startswith(pre):
+            try:
+                r = one(conn, q, (int(ref[len(pre):]),))
+            except ValueError:
+                return None
+            return int(r[0]) if r else None
+    return None
+
+
+def _damage(conn, rds, txs, mode, win, out):
+    """Урон по боссу из раундов игр и записей журнала (bet / win) → out[(uid, неделя)].
+    Возвращает {id записи win: сумма ставки} — чтобы не искать ставку второй раз."""
+    boss_mult = 2 if mode == "boss" else 1
+    for rid, uid, game, bet, payout, detail, at in rds:
+        if game not in w2base.GAMES:
+            continue  # дуэли, апгрейдер — не считаются
+        k = 3 if powercards.has_timed(win, uid, "boss3", at) else 1
+        out[(uid, w2base.week_key(w2base.parse(at)))] += boss.dmg_round(bet, payout) * boss_mult * k
+    stakes = {}
+    for tid, uid, amount, kind, ref, at in txs:
+        if ref.startswith("duel:"):
+            continue
+        k = boss_mult * (3 if powercards.has_timed(win, uid, "boss3", at) else 1)
+        week = w2base.week_key(w2base.parse(at))
+        if kind == "bet":
+            if -int(amount) > 0:
+                out[(uid, week)] += boss.dmg_bet(-int(amount)) * k
+        else:
+            stake = stakes[tid] = _win_stake(conn, ref)
+            if stake and int(amount) > stake:
+                out[(uid, week)] += boss.dmg_win(stake) * k
+    return stakes
+
+
+def recompute_week():
+    """Разовый пересчёт урона ТЕКУЩЕЙ недели по исправленной формуле (ставка, выигрыш +50% ставки).
+    Раньше урон = ставка + вся выплата и при больших множителях улетал в десятки миллионов.
+    Считаем те же записи, что уже обработала сверка (до её курсоров). Если wave2 запущена
+    на этой же неделе — с момента первой активности wave2 (раньше урон не начислялся)."""
+    with db() as conn:
+        if plus.meta_get(conn, "w2_dmg_v3"):
+            return 0
+        week = w2base.week_key()
+        ws = w2base.week_bounds()[0].isoformat()
+        started_before = one(conn, "SELECT 1 FROM w2_boss WHERE week<? LIMIT 1", (week,)) or \
+            one(conn, "SELECT 1 FROM w2_claims WHERE created_at<? LIMIT 1", (ws,))
+        since = ws
+        if not started_before:
+            first = [r[0] for r in (one(conn, "SELECT MIN(created_at) FROM w2_claims"), one(conn, "SELECT MIN(created_at) FROM w2_cards")) if r and r[0]]
+            since = max(ws, min(first)) if first else None
+        c_tx = int(plus.meta_get(conn, "w2_tx") or 0)
+        c_rd = int(plus.meta_get(conn, "w2_rd") or 0)
+        new = defaultdict(int)
+        if since:
+            rds = all_(conn, "SELECT id, user_id, game, bet, payout, detail, created_at FROM game_rounds WHERE id<=? AND created_at>=?", (c_rd, since))
+            txs = all_(conn, "SELECT id, user_id, amount, kind, COALESCE(ref,''), created_at FROM transactions "
+                             "WHERE id<=? AND kind IN ('bet','win') AND created_at>=?", (c_tx, since))
+            win = {}
+            for uid, t, a, e in all_(conn, "SELECT user_id, type, activated_at, expires_at FROM w2_cards WHERE type='boss3' AND activated_at>=?", (since,)):
+                win.setdefault(uid, []).append((t, a, e))
+            _damage(conn, rds, txs, weekmode.key_for(conn, plus.meta_get), win, new)
+        old = {u: d for u, d in all_(conn, "SELECT user_id, dmg FROM w2_boss WHERE week=?", (week,))}
+        # ---- запись ----
+        plus.meta_set(conn, "w2_dmg_v3", week)
+        if since:
+            conn.execute("DELETE FROM w2_boss WHERE week=?", (week,))
+            boss.add_damage(conn, {k: v for k, v in new.items() if k[1] == week})
+    log.info("wave2: урон недели %s пересчитан по новой формуле: %s игроков, было %s, стало %s", week, len(old),
+             sum(old.values()), sum(v for k, v in new.items() if k[1] == week))
+    return len(old)
 
 
 def _batch(conn, key, sql_rows, sql_top, limit):
@@ -112,17 +174,12 @@ def process(limit=BATCH):
         dmg, mxp = defaultdict(int), defaultdict(int)
         bon = defaultdict(int)  # (uid, подпись) → сумма
         drops = []
-        boss_mult = 2 if mode == "boss" else 1
+        stakes = _damage(conn, rds, txs, mode, win, dmg)
 
         for rid, uid, game, bet, payout, detail, at in rds:
             if game not in w2base.GAMES:
                 continue  # дуэли, апгрейдер — не считаются
             bet, payout = int(bet), int(payout)
-            week = w2base.week_key(w2base.parse(at))
-            d = bet + payout
-            if game == "tower" and payout > bet and _floor(detail) >= 6:
-                d *= 2
-            dmg[(uid, week)] += d * boss_mult * (3 if powercards.has_timed(win, uid, "boss3", at) else 1)
             if bet >= mastery.MIN_BET:
                 x = 2 if payout > bet else 1
                 if mode == "mastery" or (mode == "tower" and game == "tower"):
@@ -145,22 +202,14 @@ def process(limit=BATCH):
         for tid, uid, amount, kind, ref, at in txs:
             if ref.startswith("duel:"):
                 continue
-            week = w2base.week_key(w2base.parse(at))
-            mult = boss_mult * (3 if powercards.has_timed(win, uid, "boss3", at) else 1)
             if kind == "bet":
-                stake = -int(amount)
-                if stake <= 0:
-                    continue
-                express = ref == "" or ref.startswith("mx:")  # старый экспресс пишется без ref
-                dmg[(uid, week)] += stake * (2 if express else 1) * mult
-                if stake >= powercards.DROP_MIN_BET:
+                if -int(amount) >= powercards.DROP_MIN_BET:
                     drops.append((uid, powercards.DROP_SPORT))
             else:  # win
                 payout = int(amount)
                 express = ref.startswith("bet:") or ref.startswith("mx:")
-                dmg[(uid, week)] += payout * (2 if express else 1) * mult
                 if mode == "express" and express:
-                    stake = _stake_of(conn, ref)
+                    stake = stakes.get(tid)
                     if stake is not None and payout > stake:
                         bon[(uid, "🔥 Неделя экспрессов: +25% к выигрышу")] += weekmode.bonus(weekmode.EXPRESS_PCT, payout - stake)
                 elif mode == "draw" and ref.startswith("pred:"):
@@ -218,7 +267,7 @@ def process(limit=BATCH):
 
 def tick():
     n = 0
-    for name, fn in (("events", process), ("cards", powercards.process)):
+    for name, fn in (("recompute", recompute_week), ("events", process), ("cards", powercards.process)):
         try:
             n += fn() or 0
         except plus.CursorMoved:
