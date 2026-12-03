@@ -204,7 +204,27 @@ def main():
         t0 = last_tx()
         tick()
         check("Мины +40 000 чистыми → бонус 40 000", kind_sum(300, "w2_card", t0) == 40_000, kind_sum(300, "w2_card", t0))
-        check("лимит карты ×2: не больше 2 млн", powercards.CARDS["gx2"]["cap"] == 2_000_000)
+        check("лимит карты ×2: не больше 150 млн", powercards.CARDS["gx2"]["cap"] == 150_000_000)
+        check("потолки карт подняты (страховка раунда 20 млн, ставки 30 млн, ×2 ставки 300 млн)",
+              [powercards.CARDS[t]["cap"] for t in ("gins50", "sins50", "odds10", "odds25", "fire", "cash", "sx2")]
+              == [20_000_000, 30_000_000, 20_000_000, 60_000_000, 30_000_000, 60_000_000, 300_000_000])
+        give(300, 100_000_000)
+        card(300, "gins50"); a.post("/api/v2/w2/cards/activate", {"type": "gins50"})
+        rnd(300, "dice", 7_000_000, 0)
+        t0 = last_tx(); tick()
+        check("Страховка раунда: проигрыш 7 млн → вернули 3,5 млн (а не 300 000)", kind_sum(300, "w2_card", t0) == 3_500_000, kind_sum(300, "w2_card", t0))
+        card(300, "gins50"); a.post("/api/v2/w2/cards/activate", {"type": "gins50"})
+        rnd(300, "dice", 60_000_000, 0)
+        t0 = last_tx(); tick()
+        check("Страховка раунда: проигрыш 60 млн → упор в потолок 20 млн", kind_sum(300, "w2_card", t0) == 20_000_000, kind_sum(300, "w2_card", t0))
+        cid7 = sql("select id from w2_cards where user_id=300 and type='gins50' and bonus=3500000", fetch=True)[0][0]
+        sql("update w2_cards set bonus=300000 where id=?", (cid7,))   # как было при старом потолке
+        sql("delete from plus_meta where key='w2_cap_v2'")
+        t0 = last_tx()
+        check("доплата по старому потолку: 1 карта", wave2.compensate_caps() == 1)
+        check("доплатили разницу 3 200 000", kind_sum(300, "w2_card", t0) == 3_200_000, kind_sum(300, "w2_card", t0))
+        check("в карте записан полный бонус 3 500 000", sql("select bonus from w2_cards where id=?", (cid7,), fetch=True)[0][0] == 3_500_000)
+        check("доплата разовая: второй запуск ничего не платит", wave2.compensate_caps() == 0 and kind_sum(300, "w2_card", t0) == 3_200_000)
         card(300, "gins50")
         r = a.post("/api/v2/w2/cards/activate", {"type": "gins50"})
         cid = [x_["id"] for x_ in r.json()["state"]["active"] if x_["type"] == "gins50"][0]

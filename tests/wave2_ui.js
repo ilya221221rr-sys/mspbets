@@ -85,8 +85,9 @@ async function open(uid, name, query = '', ls = {}) {
   await M.showTab('w2-cards'); await sleep(1200);
   const use = $$('#w2-cards [data-action="w2-card-use"][data-t="gx2"]')[0];
   check('карта «×2 к выигрышу раунда» в инвентаре с кнопкой «Активировать»', !!use);
+  check('потолок бонуса виден прямо на карте: «до +150 000 000 PTS»', /до \+150\s000\s000 PTS/.test(use.closest('.w2-card').textContent), use.closest('.w2-card').textContent);
   use.click(); await sleep(300);
-  check('диалог с описанием карты', /×2 к выигрышу раунда/.test($('dialog-title').textContent) && /не больше 2/.test($('dialog-text').textContent), $('dialog-text').textContent);
+  check('диалог с описанием карты', /×2 к выигрышу раунда/.test($('dialog-title').textContent) && /не больше 150\s000\s000/.test($('dialog-text').textContent), $('dialog-text').textContent);
   $('dialog-ok').click(); await sleep(1200);
   check('карта в «Активные»: ждёт следующий раунд', /Активные/.test($('w2-cards-body').textContent) && /ждёт следующий раунд/.test($('w2-cards-body').textContent));
   check('на карточке в хабе — «Активна: ✨ ×2…»', /Активна: ✨/.test($('w2-hub-cards').textContent), $('w2-hub-cards').textContent);

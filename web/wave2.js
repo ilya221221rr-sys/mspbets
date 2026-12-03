@@ -76,7 +76,7 @@
   M.tabs.games = ((orig) => async () => { const p = orig ? orig() : null; load().catch(() => {}); return p; })(M.tabs.games);
 
   // окно «выпала карта»
-  const cardTile = (c, extra = '') => `<div class="w2-card w2-rar-${c.rarity}"><span class="w2-ci">${c.icon}</span><b>${esc(c.name)}</b><span><span class="w2-tag">${esc(c.rarity_name || RAR[c.rarity])}</span></span><p>${esc(c.text || '')}</p>${extra}</div>`;
+  const cardTile = (c, extra = '') => `<div class="w2-card w2-rar-${c.rarity}"><span class="w2-ci">${c.icon}</span><b>${esc(c.name)}</b><span><span class="w2-tag">${esc(c.rarity_name || RAR[c.rarity])}</span></span><p>${esc(c.text || '')}</p>${c.cap ? `<small class="w2-cap">до +${fmt(c.cap)} PTS</small>` : ''}${extra}</div>`;
   function reveal(title, cards) {
     if (!cards || !cards.length) return;
     haptic('success');
