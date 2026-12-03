@@ -148,6 +148,40 @@ def recompute_week():
     return len(old)
 
 
+def compensate_caps():
+    """Разовая доплата по «Страховке раунда»: потолок был 300 000, стал 20 000 000.
+    Кто упёрся в старый потолок — получает разницу до нового (50% проигрыша, но не больше нового потолка)."""
+    with db() as conn:
+        if plus.meta_get(conn, "w2_cap_v2"):
+            return 0
+        pay = []
+        for t, old_cap in powercards.OLD_CAPS.items():
+            c = powercards.CARDS[t]
+            for cid, uid, game, at, bonus in all_(conn, "SELECT id, user_id, bind_game, bind_at, bonus FROM w2_cards "
+                                                        "WHERE type=? AND status='used' AND bonus=?", (t, old_cap)):
+                r = one(conn, "SELECT bet, payout FROM game_rounds WHERE user_id=? AND game=? AND created_at>=? ORDER BY id LIMIT 1",
+                        (uid, game, at))
+                if not r:
+                    continue
+                full = min(c["cap"], max(0, int(r[0]) - int(r[1])) * c["pct"] // 100)
+                if full > int(bonus):
+                    pay.append((cid, uid, t, full, full - int(bonus), w2base.GAMES.get(game, (game,))[0]))
+        # ---- запись ----
+        plus.meta_set(conn, "w2_cap_v2", "1")
+        notes = []
+        for cid, uid, t, full, extra, name in pay:
+            c = powercards.CARDS[t]
+            conn.execute("UPDATE w2_cards SET bonus=? WHERE id=?", (full, cid))
+            core.adjust(conn, uid, extra, "w2_card", f"{c['icon']} Карта «{c['name']}»: доплата до нового потолка ({name})",
+                        ref=f"card:{cid}:capfix")
+            notes.append((uid, f"🃏 Карта <b>«{c['name']}»</b>: потолок поднят до {money(c['cap'])} PTS — "
+                               f"доплатили <b>+{money(extra)} PTS</b> за прошлое срабатывание"))
+        core.notify_many(conn, notes)
+    if pay:
+        log.info("wave2: доплата по старому потолку карт: %s карт, %s PTS", len(pay), sum(x[4] for x in pay))
+    return len(pay)
+
+
 def _batch(conn, key, sql_rows, sql_top, limit):
     """Новые строки после курсора. Если строк меньше лимита — курсор сдвигается до верха таблицы."""
     cur = int(plus.meta_get(conn, key) or 0)
@@ -267,7 +301,7 @@ def process(limit=BATCH):
 
 def tick():
     n = 0
-    for name, fn in (("recompute", recompute_week), ("events", process), ("cards", powercards.process)):
+    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("events", process), ("cards", powercards.process)):
         try:
             n += fn() or 0
         except plus.CursorMoved:

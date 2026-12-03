@@ -37,27 +37,29 @@ RARITY = {
 RORDER = ["common", "rare", "epic", "legendary"]
 
 CARDS = {
-    "odds10": {"name": "+0.10 к кэфу", "icon": "📈", "rarity": "common", "slot": "sport", "pct": 10, "cap": 300_000,
+    "odds10": {"name": "+0.10 к кэфу", "icon": "📈", "rarity": "common", "slot": "sport", "pct": 10, "cap": 20_000_000,
                "text": "Следующая ставка на матч: если зайдёт — сверху +10% от суммы ставки (как кэф выше на 0.10)"},
-    "sins50": {"name": "Страховка ставки", "icon": "🛡", "rarity": "common", "slot": "sport", "pct": 50, "cap": 500_000,
+    "sins50": {"name": "Страховка ставки", "icon": "🛡", "rarity": "common", "slot": "sport", "pct": 50, "cap": 30_000_000,
                "text": "Следующая ставка на матч: если не зайдёт — вернём 50% суммы"},
-    "gins50": {"name": "Страховка раунда", "icon": "🧯", "rarity": "common", "slot": "game", "pct": 50, "cap": 300_000,
+    "gins50": {"name": "Страховка раунда", "icon": "🧯", "rarity": "common", "slot": "game", "pct": 50, "cap": 20_000_000,
                "text": "Следующий раунд в любой игре: при проигрыше вернём 50% потерянного"},
     "mast2": {"name": "Мастерство ×2", "icon": "🎓", "rarity": "common", "slot": "timed", "minutes": 60,
               "text": "Час двойного опыта мастерства во всех играх"},
-    "odds25": {"name": "+0.25 к кэфу", "icon": "🚀", "rarity": "rare", "slot": "sport", "pct": 25, "cap": 1_000_000,
+    "odds25": {"name": "+0.25 к кэфу", "icon": "🚀", "rarity": "rare", "slot": "sport", "pct": 25, "cap": 60_000_000,
                "text": "Следующая ставка на матч: если зайдёт — сверху +25% от суммы ставки (как кэф выше на 0.25)"},
-    "fire": {"name": "Огненный час", "icon": "🔥", "rarity": "rare", "slot": "timed", "minutes": 60, "pct": 15, "cap": 500_000,
+    "fire": {"name": "Огненный час", "icon": "🔥", "rarity": "rare", "slot": "timed", "minutes": 60, "pct": 15, "cap": 30_000_000,
              "text": "Час: +15% к чистому выигрышу каждого раунда в играх"},
-    "cash": {"name": "Кешбэк-час", "icon": "💸", "rarity": "rare", "slot": "timed", "minutes": 60, "pct": 20, "cap": 1_000_000,
+    "cash": {"name": "Кешбэк-час", "icon": "💸", "rarity": "rare", "slot": "timed", "minutes": 60, "pct": 20, "cap": 60_000_000,
              "text": "Час: по окончании вернём 20% чистого проигрыша в играх"},
-    "gx2": {"name": "×2 к выигрышу раунда", "icon": "✨", "rarity": "epic", "slot": "game", "cap": 2_000_000,
+    "gx2": {"name": "×2 к выигрышу раунда", "icon": "✨", "rarity": "epic", "slot": "game", "cap": 150_000_000,
             "text": "Следующий раунд в любой игре: чистый выигрыш удваивается"},
     "boss3": {"name": "Удар ×3", "icon": "⚔️", "rarity": "epic", "slot": "timed", "minutes": 60,
               "text": "Час: урон по боссу недели ×3"},
-    "sx2": {"name": "×2 к выигрышу ставки", "icon": "👑", "rarity": "legendary", "slot": "sport", "cap": 5_000_000,
+    "sx2": {"name": "×2 к выигрышу ставки", "icon": "👑", "rarity": "legendary", "slot": "sport", "cap": 300_000_000,
             "text": "Следующая ставка на матч: чистый выигрыш удваивается"},
 }
+# Старые потолки (до 22.11.2026) — для разовой доплаты тем, кто в них упёрся (wave2.compensate_caps)
+OLD_CAPS = {"gins50": 300_000}
 TIMED = [k for k, c in CARDS.items() if c["slot"] == "timed"]
 # раунды, на которые действуют игровые карты (кейсы — нет: их «выигрыш» — предмет, а не баллы)
 CARD_GAMES = tuple(g for g in w2base.GAMES if g != "case")

@@ -42,6 +42,7 @@
 .w2-card .w2-ci { font-size: 30px; line-height: 1; }
 .w2-card b { font-size: 13px; }
 .w2-card p { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.35; flex: 1; }
+.w2-card .w2-cap { font-size: 11px; font-weight: 700; color: var(--rar, var(--accent)); }
 .w2-card .w2-cnt { position: absolute; top: 8px; right: 10px; font-weight: 800; font-size: 12px; color: var(--rar); }
 .w2-active { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: var(--r-md); margin-bottom: 8px;
   background: var(--surface); border: 1.5px dashed var(--rar, var(--line)); }
