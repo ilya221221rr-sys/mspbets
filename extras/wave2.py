@@ -340,7 +340,7 @@ def process(limit=BATCH):
 
 def tick():
     n = 0
-    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("events", process), ("cards", powercards.process)):
+    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("chess", chessgame.sweep), ("events", process), ("cards", powercards.process)):
         try:
             n += fn() or 0
         except plus.CursorMoved:

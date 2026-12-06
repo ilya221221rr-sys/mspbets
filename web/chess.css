@@ -43,3 +43,13 @@
 .ch-hist > div:last-child { border-bottom: 0; }
 .ch-hist small { color: var(--muted); margin-left: 4px; }
 #ch-resign { margin-top: 6px; }
+.ch-rule { margin-top: 6px; font-size: 12px; color: var(--muted); text-align: center; }
+.ch-rule b { color: var(--text, #fff); }
+.ch-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 8px; }
+.ch-top .ch-status { margin: 0; text-align: left; flex: 1; }
+.ch-clock { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17px; padding: 5px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); opacity: .7; }
+.ch-clock.run { opacity: 1; border-color: #e0b05a; }
+.ch-clock.low { color: #fff; background: #c62d3f; border-color: #ff4d4d; }
+.ch-clock.low.run { animation: chpulse 1s infinite; }
+@keyframes chpulse { 50% { opacity: .65; } }
+.lite .ch-clock.low.run { animation: none; }

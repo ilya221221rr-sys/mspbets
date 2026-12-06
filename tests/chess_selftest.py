@@ -186,6 +186,45 @@ with TestClient(A.app) as c:
     p.post("/api/v2/chess/resign")
     journal_ok(600, "шахматы")
 
+    print("\n== часы: 5 минут на все ходы")
+    r = p.post("/api/v2/chess/start", {"bet": 100_000, "level": 2, "color": "w"}).json()["state"]
+    check("старт: на часах 5:00", 299_000 <= r["clock_ms"] <= 300_000 and r["clock_total"] == 300_000 and not r["expired"], r["clock_ms"])
+    sql("update chess_games set turn_ts=turn_ts-40 where user_id=600")   # думал 40 секунд
+    j = p.post("/api/v2/chess/move", {"move": "e2e4"}).json()
+    check("после хода, обдуманного 40 с, осталось ≈ 4:20", 258_000 <= j["state"]["clock_ms"] <= 261_000, j["state"]["clock_ms"])
+    row = sql("select clock_ms, turn_ts from chess_games where user_id=600", fetch=True)[0]
+    check("время бота не списано: часы пошли заново после его хода", abs(row[1] - time.time()) < 3 and 258_000 <= row[0] <= 261_000, row)
+    st = p.get("/api/v2/chess/state").json()
+    check("state показывает остаток и не считает время вышедшим", 255_000 <= st["clock_ms"] <= 261_000 and not st["expired"])
+    check("/timeout до конца времени партию не закрывает", p.post("/api/v2/chess/timeout").json()["over"] is False)
+    sql("update chess_games set turn_ts=turn_ts-300 where user_id=600")  # «ушёл в движок» и просрочил
+    st = p.get("/api/v2/chess/state").json()
+    check("state: время вышло (expired, 0:00)", st["expired"] and st["clock_ms"] == 0)
+    b0 = kind_sum(600, "game_win")
+    j = p.post("/api/v2/chess/move", {"move": "d2d4"}).json()
+    check("ход после флажка не принят: поражение «время вышло»", j.get("over") and j["result"] == "loss" and j["reason"] == "time" and j.get("bot") is None, j)
+    check("при поражении по времени ничего не выплачено", j["payout"] == 0 and kind_sum(600, "game_win") == b0)
+    check("партия закрыта", p.get("/api/v2/chess/state").json() == {"active": False})
+    p.post("/api/v2/chess/start", {"bet": 100_000, "level": 10, "color": "w"})
+    t = time.monotonic(); j = p.post("/api/v2/chess/move", {"move": "d2d4"}).json(); think = time.monotonic() - t
+    check(f"10-й уровень думал {think:.1f} с — с часов игрока это не списано (≥ 4:59)", j["state"]["clock_ms"] >= 299_000, j["state"]["clock_ms"])
+    p.post("/api/v2/chess/resign")
+    p.post("/api/v2/chess/start", {"bet": 100_000, "level": 2, "color": "w"})
+    sql("update chess_games set turn_ts=turn_ts-301 where user_id=600")
+    j = p.post("/api/v2/chess/timeout").json()
+    check("/timeout после конца времени: поражение «время вышло»", j.get("over") and j["reason"] == "time" and j["reason_ru"] == "время вышло", j)
+    p.post("/api/v2/chess/start", {"bet": 100_000, "level": 2, "color": "w"})
+    sql("update chess_games set turn_ts=turn_ts-200 where user_id=600")
+    check("сверка не трогает партию, где время ещё есть", chessgame.sweep() == 0 and p.get("/api/v2/chess/state").json()["active"])
+    sql("update chess_games set turn_ts=turn_ts-120 where user_id=600")   # закрыл приложение и пропал
+    check("сверка закрыла брошенную партию с вышедшим временем", chessgame.sweep() == 1 and p.get("/api/v2/chess/state").json() == {"active": False})
+    rd = sql("select payout, detail from game_rounds where user_id=600 and game='chess' order by id desc limit 1", fetch=True)[0]
+    check("в журнале раундов: поражение по времени", rd[0] == 0 and json.loads(rd[1])["reason"] == "time")
+    p.post("/api/v2/chess/start", {"bet": 100_000, "level": 2, "color": "b"})
+    sql("update chess_games set turn_ts=turn_ts-400, moves='[\"e2e4\",\"e7e5\",\"g1f3\"]' where user_id=600")  # ход чёрных — мой
+    p.post("/api/v2/chess/resign")
+    journal_ok(600, "часы")
+
     print("\n== бонусы волны 2 и мгновенная сверка")
     adm.post("/api/v2/w2/admin/mode", {"key": "cashback"})
     wave2._sync_at[0] = 0

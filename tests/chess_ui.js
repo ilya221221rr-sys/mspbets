@@ -82,6 +82,8 @@ const setMoves = (uid, arr) => sql(`UPDATE chess_games SET moves=REPLACE('[${arr
   $$('[data-action="ch-start"]')[0].click(); await sleep(1200);
   check('партия началась: доска, ставка, приз 1 350 000', !$('ch-game').classList.contains('hidden') && /1\s000\s000/.test($('ch-stake').textContent) && /1\s350\s000/.test($('ch-prize').textContent), $('ch-prize').textContent);
   check('статус «Твой ход»', /Твой ход/.test($('ch-status').textContent), $('ch-status').textContent);
+  check('правило на экране выбора: «5 минут на партию»', /5 минут/.test($$('.ch-rule')[0].textContent));
+  check('часы «⏱ 5:00»/«4:59» идут на моём ходу', /⏱ (5:00|4:5\d)/.test($('ch-clock').textContent) && $('ch-clock').classList.contains('run'), $('ch-clock').textContent);
   check('белые снизу: e2 в нижней половине', $$('#ch-board .ch-sq').indexOf(sq('e2')) >= 48);
   sq('e2').click(); await sleep(100);
   check('выбор e2: подсветка e3 и e4', sq('e2').classList.contains('sel') && sq('e3').classList.contains('dot') && sq('e4').classList.contains('dot') && !sq('e5').classList.contains('dot'));
@@ -123,6 +125,17 @@ const setMoves = (uid, arr) => sql(`UPDATE chess_games SET moves=REPLACE('[${arr
   let seen = '';
   for (let i = 0; i < 16 && !/Неделя возврата/.test(seen); i++) { await sleep(500); seen = $('toast').textContent; }
   check('сразу всплыло «💸 Неделя возврата: 5% проигрыша: +100 000 PTS»', /Неделя возврата.*\+100\s000 PTS/.test(seen), seen);
+
+  console.log('\n== время вышло');
+  $('ch-again').click(); await sleep(200);
+  $$('[data-action="ch-start"]')[0].click(); await sleep(1500);
+  sql(`UPDATE chess_games SET turn_ts=turn_ts-290 WHERE user_id=${uid}`);
+  await M.showTab('chess'); await sleep(1200);
+  check('меньше 30 секунд — часы красные', $('ch-clock').classList.contains('low') && /⏱ 0:[01]\d/.test($('ch-clock').textContent), $('ch-clock').textContent);
+  sql(`UPDATE chess_games SET turn_ts=turn_ts-15 WHERE user_id=${uid}`);
+  await M.showTab('chess'); await sleep(2500);
+  check('часы дошли до 0:00 — «Время вышло — поражение»', /Время вышло/.test($('ch-res').textContent) && /0:00/.test($('ch-clock').textContent), $('ch-res').textContent + ' | ' + $('ch-clock').textContent);
+  check('партия закрыта на сервере', (await asUser(uid, 'Шахматист').get('/api/v2/chess/state')).active === false);
 
   console.log('\n== игра за чёрных');
   $('ch-again').click(); await sleep(200);

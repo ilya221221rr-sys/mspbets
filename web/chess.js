@@ -40,11 +40,12 @@
         </div>
         <div style="margin-top:10px">${U.betBox('ch-bet', 100)}</div>
         <div class="ch-win" id="ch-win"></div>
+        <div class="ch-rule">⏱ На все твои ходы — <b>5 минут</b> на партию. Время бота не считается. Время вышло — поражение.</div>
         <button class="btn btn-primary btn-block btn-lg" type="button" style="margin-top:10px" data-action="ch-start">Начать партию</button>
       </div>
       <div id="ch-game" class="hidden">
         <div class="mines-info"><div><small>Соперник</small><b id="ch-opp">—</b></div><div><small>Ставка</small><b id="ch-stake">0</b></div><div><small>Победа</small><b id="ch-prize">0</b></div></div>
-        <div class="ch-status" id="ch-status"></div>
+        <div class="ch-top"><div class="ch-status" id="ch-status"></div><div class="ch-clock" id="ch-clock">⏱ 5:00</div></div>
         <div class="ch-wrap"><div class="ch-board" id="ch-board"></div><div class="ch-promo hidden" id="ch-promo"></div></div>
         <div class="ch-moves" id="ch-moves"></div>
         <div class="res-pop" id="ch-res"></div>
@@ -57,7 +58,27 @@
     </div>`;
   main.insertBefore(sec, anchor);
 
-  const CH = { level: 1, color: 'w', st: null, sel: null, busy: false, over: null, fen: null, last: null, promo: null };
+  const CH = { level: 1, color: 'w', st: null, sel: null, busy: false, over: null, fen: null, last: null, promo: null, clk: 300000, clkAt: 0, flagging: false };
+  const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+  const running = () => !!(CH.st && CH.st.my_turn && !CH.busy && !CH.over);
+  const clockLeft = () => (running() ? CH.clk - (Date.now() - CH.clkAt) : CH.clk);
+  function setClock(st) { if (st && st.clock_ms != null) { CH.clk = st.clock_ms; CH.clkAt = Date.now(); } }
+  function drawClock() {
+    const el = $('ch-clock'); if (!el) return;
+    const left = clockLeft();
+    el.textContent = '⏱ ' + mmss(left);
+    el.classList.toggle('low', left < 30000);
+    el.classList.toggle('run', running());
+    if (running() && left <= 0 && !CH.flagging) flag();
+  }
+  async function flag() {
+    CH.flagging = true;
+    try {
+      const r = await post('/api/v2/chess/timeout');
+      if (r.over) finish(r); else { CH.clk = r.clock_ms; CH.clkAt = Date.now(); }
+    } catch (e) { fail(e); } finally { CH.flagging = false; render(); }
+  }
+  setInterval(() => { if (CH.st && !$('chess').classList.contains('hidden')) drawClock(); }, 250);
 
   function parseFen(fen) {
     const rows = fen.split(' ')[0].split('/');
@@ -134,6 +155,7 @@
       $('ch-resign').classList.toggle('hidden', !!o);
       $('ch-resign').disabled = CH.busy;
       $('ch-again').classList.toggle('hidden', !o);
+      drawClock();
     }
     void lvl;
     renderBoard();
@@ -149,10 +171,11 @@
 
   function finish(r) {
     CH.over = r; CH.st = null; CH.sel = null;
-    CH.fen = r.state.fen; CH.last = r.state.last;
+    CH.fen = r.state.fen; CH.last = r.state.last; CH.clk = r.state.clock_ms != null ? r.state.clock_ms : CH.clk;
     const why = r.reason_ru ? ` (${r.reason_ru})` : '';
     if (r.result === 'win') { res('win', `🏆 Победа${why}! +${fmt(r.payout)} PTS (${x(r.mult)})`); haptic('success'); }
     else if (r.result === 'draw') { res('', `🤝 Ничья${why} — ставка ${fmt(r.payout)} PTS возвращена`); haptic('medium'); }
+    else if (r.reason === 'time') { res('lose', '⏱ Время вышло — поражение, ставка сгорела'); haptic('error'); }
     else { res('lose', `💀 Поражение${why} — ставка сгорела`); haptic('error'); }
     U.after(r); loadRecent();
   }
@@ -160,6 +183,7 @@
   M.tabs.chess = async () => {
     document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'games'));
     try { const d = await api('/api/v2/chess/state'); CH.st = d.active ? d : null; } catch (_) { CH.st = null; }
+    setClock(CH.st);
     CH.over = null; CH.sel = null; CH.fen = null; CH.last = CH.st ? CH.st.last : null; res('', '');
     if (!CH.st) CH.fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
     render(); loadRecent();
@@ -178,7 +202,7 @@
     if (CH.busy) return; CH.busy = true;
     try {
       const r = await post('/api/v2/chess/start', { bet: U.bet('ch-bet'), level: CH.level, color: CH.color });
-      CH.st = r.state; CH.over = null; CH.sel = null; CH.fen = null; CH.last = r.state.last; res('', ''); U.after(r); haptic('medium');
+      CH.st = r.state; setClock(r.state); CH.over = null; CH.sel = null; CH.fen = null; CH.last = r.state.last; res('', ''); U.after(r); haptic('medium');
     } catch (e) { fail(e); } finally { CH.busy = false; render(); }
   };
   M.actions['ch-again'] = () => { CH.over = null; CH.st = null; CH.fen = null; CH.last = null; res('', ''); render(); };
@@ -202,6 +226,7 @@
 
   async function send(u) {
     if (CH.busy || !CH.st) return;
+    CH.clk = clockLeft(); CH.clkAt = Date.now();  // часы на экране замирают, пока ход у сервера и бота
     CH.busy = true; CH.sel = null;
     CH.fen = localMove(CH.st.fen, u); CH.last = u; render();
     try {
@@ -210,11 +235,11 @@
       CH.fen = r.mine.fen; CH.last = r.mine.move; renderBoard();
       if (r.bot) { await M.sleep(250); CH.last = r.bot.move; }
       if (r.over) { CH.busy = false; finish(r); render(); return; }
-      CH.st = r.state; CH.fen = null; CH.last = r.state.last;
+      CH.st = r.state; setClock(r.state); CH.fen = null; CH.last = r.state.last;
       if (r.state.check) haptic('warning');
     } catch (e) {
       fail(e); CH.fen = null; CH.last = CH.st && CH.st.last;
-      try { const d = await api('/api/v2/chess/state'); CH.st = d.active ? d : null; } catch (_) { /* ignore */ }
+      try { const d = await api('/api/v2/chess/state'); CH.st = d.active ? d : null; setClock(CH.st); } catch (_) { /* ignore */ }
     } finally { CH.busy = false; render(); }
   }
 
