@@ -283,5 +283,40 @@
     new MutationObserver(fix).observe(ledger, { childList: true });
   }
 
+  // ==========================================================
+  //  Бонусы сразу после раунда: «Неделя возврата» 5%, карты, урон боссу.
+  //  Сервер досчитывает их сверкой; здесь мы просим сверку сразу и показываем начисление.
+  // ==========================================================
+  const SY = { since: null, t: 0, busy: false };
+  const GAME_RE = /\/api\/v2\/(games|ng|tower|roulette|crash|chess)\//;
+  async function syncNow(retry = true) {
+    if (SY.busy) { clearTimeout(SY.t); SY.t = setTimeout(() => syncNow(retry), 1500); return; }
+    SY.busy = true;
+    try {
+      if (SY.since == null) { SY.since = (await post('/api/v2/w2/sync', {})).top; }
+      const r = await post('/api/v2/w2/sync', { since: SY.since });
+      SY.since = r.top;
+      if (r.credits && r.credits.length) {
+        const sum = r.credits.reduce((a, c) => a + c.amount, 0);
+        const notes = [...new Set(r.credits.map((c) => c.note))];
+        ok(`${notes.length === 1 ? notes[0] : (r.credits.some((c) => c.kind === 'w2_week') ? '💸 Бонусы режима недели и карт' : '🃏 Бонусы карт')}: +${fmt(sum)} PTS`);
+        U.setBal(r.balance); haptic('success');
+        if (S.d) S.at = 0;
+      } else if (!r.ran && retry) { clearTimeout(SY.t); SY.t = setTimeout(() => syncNow(false), 3500); }
+    } catch (_) { /* не мешаем игре */ } finally { SY.busy = false; }
+  }
+  const _fetch = window.fetch;
+  window.fetch = function (u, o) {
+    const p = _fetch.apply(this, arguments);
+    try {
+      const url = typeof u === 'string' ? u : (u && u.url) || '';
+      if (o && String(o.method || '').toUpperCase() === 'POST' && GAME_RE.test(url)) {
+        p.then((res) => { if (res && res.ok) { clearTimeout(SY.t); SY.t = setTimeout(() => syncNow(true), 1200); } }).catch(() => {});
+      }
+    } catch (_) { /* ignore */ }
+    return p;
+  };
+  post('/api/v2/w2/sync', {}).then((r) => { if (SY.since == null) SY.since = r.top; }).catch(() => {});
+
   setTimeout(() => load().catch(() => {}), 3000);
 })();
