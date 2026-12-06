@@ -1,0 +1,55 @@
+/* MSPBETS — «Шахматы» (web/chess.js). Только свои классы ch-*. */
+.ch-new { position: absolute; top: 10px; right: 12px; z-index: 1; font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; background: #e0b05a; color: #1a1205; }
+.ch-levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.ch-lv { position: relative; padding: 8px 4px 7px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line-2); display: flex; flex-direction: column; align-items: center; gap: 1px; text-align: center; min-width: 0; }
+.ch-lv .ch-n { font-family: var(--font-display); font-weight: 800; font-size: 15px; }
+.ch-lv b { font-size: 9.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.ch-lv small { font-size: 11.5px; font-weight: 800; color: var(--gold); }
+.ch-lv.active { border-color: #e0b05a; background: rgba(224, 176, 90, .16); }
+.ch-lv.active b { color: var(--text, #fff); }
+.ch-colors { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.ch-col { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 6px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line-2); font-size: 13px; font-weight: 600; }
+.ch-col .ch-pc { font-size: 20px; line-height: 1; }
+.ch-col.active { border-color: #e0b05a; background: rgba(224, 176, 90, .16); }
+.ch-win { margin-top: 8px; font-size: 12.5px; color: var(--muted); text-align: center; }
+.ch-win b { color: var(--gold); }
+.ch-status { text-align: center; font-weight: 700; font-size: 14px; margin: 10px 0 8px; min-height: 18px; }
+.ch-wrap { position: relative; }
+.ch-board { display: grid; grid-template-columns: repeat(8, 1fr); border-radius: 10px; overflow: hidden; border: 2px solid #5a4630; aspect-ratio: 1 / 1; width: 100%; max-width: 440px; margin: 0 auto; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); }
+.ch-sq { position: relative; aspect-ratio: 1 / 1; padding: 0; border: 0; border-radius: 0; background: #f0d9b5; display: grid; place-items: center; min-width: 0; }
+.ch-sq.dk { background: #b58863; }
+.ch-sq.last { background: #cdd26a; } .ch-sq.dk.last { background: #aaa23a; }
+.ch-sq.sel { background: #7fb069 !important; }
+.ch-sq.chk { background: radial-gradient(circle, #ff4d4d 0%, #e23 45%, transparent 75%), #f0d9b5; }
+.ch-sq.dk.chk { background: radial-gradient(circle, #ff4d4d 0%, #e23 45%, transparent 75%), #b58863; }
+.ch-sq.dot::after { content: ''; width: 30%; height: 30%; border-radius: 50%; background: rgba(20, 30, 20, .35); position: absolute; }
+.ch-sq.cap::after { content: ''; position: absolute; inset: 4%; border-radius: 50%; border: 4px solid rgba(20, 30, 20, .35); }
+.ch-sq i { position: absolute; font-style: normal; font-size: 9px; font-weight: 700; color: rgba(60, 40, 20, .7); pointer-events: none; }
+.ch-sq i.rk { top: 2px; left: 3px; } .ch-sq i.fl { bottom: 1px; right: 3px; }
+.ch-pc { font-family: "Segoe UI Symbol", "DejaVu Sans", "Noto Sans Symbols 2", "Apple Symbols", serif; font-variant-emoji: text; line-height: 1; pointer-events: none; }
+.ch-sq .ch-pc { font-size: min(9vw, 44px); }
+.ch-pc.w { color: #fff; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 1px 2px rgba(0, 0, 0, .6); }
+.ch-pc.b { color: #1d1d1d; text-shadow: 0 0 1px rgba(255, 255, 255, .5), 0 1px 1px rgba(0, 0, 0, .3); }
+.ch-promo { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .55); border-radius: 10px; z-index: 2; }
+.ch-promo.hidden { display: none; }
+.ch-promo > div { background: var(--surface); border: 1px solid var(--line-2); border-radius: 16px; padding: 12px 14px; text-align: center; display: flex; flex-direction: column; gap: 8px; }
+.ch-promo > div > div { display: flex; gap: 6px; }
+.ch-promo button[data-u]:not(.btn) { width: 54px; height: 54px; border-radius: 12px; background: #b58863; border: 0; display: grid; place-items: center; }
+.ch-promo .ch-pc { font-size: 38px; }
+.ch-moves { display: flex; gap: 10px; overflow-x: auto; white-space: nowrap; font-size: 12.5px; padding: 8px 2px; margin: 8px 0 4px; scrollbar-width: none; }
+.ch-moves i { font-style: normal; color: var(--muted); }
+.ch-moves .muted { color: var(--muted); }
+.ch-hist > div { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.ch-hist > div:last-child { border-bottom: 0; }
+.ch-hist small { color: var(--muted); margin-left: 4px; }
+#ch-resign { margin-top: 6px; }
+.ch-rule { margin-top: 6px; font-size: 12px; color: var(--muted); text-align: center; }
+.ch-rule b { color: var(--text, #fff); }
+.ch-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0 8px; }
+.ch-top .ch-status { margin: 0; text-align: left; flex: 1; }
+.ch-clock { font-family: var(--font-display); font-variant-numeric: tabular-nums; font-weight: 800; font-size: 17px; padding: 5px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); opacity: .7; }
+.ch-clock.run { opacity: 1; border-color: #e0b05a; }
+.ch-clock.low { color: #fff; background: #c62d3f; border-color: #ff4d4d; }
+.ch-clock.low.run { animation: chpulse 1s infinite; }
+@keyframes chpulse { 50% { opacity: .65; } }
+.lite .ch-clock.low.run { animation: none; }

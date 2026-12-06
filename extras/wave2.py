@@ -5,7 +5,8 @@ extras/wave2.py — подключение «второй волны» (MSP 4.0)
   * boss.py       — 👹 личный босс недели (5 этапов, урон = ставки + выигрыши);
   * weekmode.py   — 📅 режим недели (Неделя Башни, экспрессов, ничьих, мастеров, охоты, карт, возврата);
   * mastery.py    — 🎓 мастерство в каждой игре (20 уровней, награды и звания);
-  * ptsreset.py   — 🛠 админ: «всем по 1 000 000» и выбор режима недели.
+  * ptsreset.py   — 🛠 админ: «всем по 1 000 000» и выбор режима недели;
+  * chessgame.py  — ♟️ шахматы против бота (10 уровней, свой множитель у каждого; бот — chessbot.py).
 
 Подключается из extras/__init__.py тремя вызовами: wave2.init(), wave2.register(app), wave2.scheduler().
 Только новые таблицы w2_* (CREATE TABLE IF NOT EXISTS), старые таблицы, игры и расчёт ставок не меняются:
@@ -17,19 +18,20 @@ extras/wave2.py — подключение «второй волны» (MSP 4.0)
 """
 import asyncio
 import logging
+import threading
 import time
 from collections import defaultdict
 
 from fastapi import APIRouter, Request
 
-from . import boss, core, mastery, plus, powercards, ptsreset, w2base, weekmode
+from . import boss, chessgame, core, mastery, plus, powercards, ptsreset, w2base, weekmode
 from .core import RNG, all_, auth, db, money, one
 
 log = logging.getLogger("mspbets.wave2")
 router = APIRouter(prefix="/api/v2/w2")
 
-ROUTERS = (router, powercards.router, boss.router, mastery.router, ptsreset.router)
-SCHEMA = [*w2base.SCHEMA, *powercards.SCHEMA, *boss.SCHEMA, *mastery.SCHEMA]
+ROUTERS = (router, powercards.router, boss.router, mastery.router, ptsreset.router, chessgame.router)
+SCHEMA = [*w2base.SCHEMA, *powercards.SCHEMA, *boss.SCHEMA, *mastery.SCHEMA, *chessgame.SCHEMA]
 TICK = 60
 BATCH = 1000
 
@@ -64,6 +66,43 @@ def summary(request: Request):
     return {"mode": mode, "boss": b, "cards": {**cards, "daily_ready": daily_left, "daily_count": daily_n},
             "mastery": m, "catalog": [powercards.card_info(t) for t in powercards.CARDS],
             "badge": int(daily_left) + b["ready"] + len(b["prev"]["stages"]) + (1 if m["ready"] else 0)}
+
+
+_sync_lock = threading.Lock()
+_sync_at = [0.0]
+SYNC_GAP = 3.0  # не чаще раза в 3 секунды на весь сервер
+
+
+@router.post("/sync")
+def sync(request: Request, body: dict = None):
+    """Сразу после раунда: досчитать бонусы (Неделя возврата 5%, карты, урон боссу), не дожидаясь фоновой сверки
+    (на Render free она может запуститься с задержкой). Возвращает новые начисления игрока после since.
+    Без since — только текущую верхнюю границу журнала (точка отсчёта для клиента)."""
+    uid = int(auth(request)["id"])
+    since = (body or {}).get("since")
+    ran = False
+    if since is not None and time.monotonic() - _sync_at[0] >= SYNC_GAP and _sync_lock.acquire(blocking=False):
+        ran = True
+        try:
+            _sync_at[0] = time.monotonic()
+            for fn in (process, powercards.process):
+                try:
+                    fn()
+                except plus.CursorMoved:
+                    pass
+                except Exception as e:
+                    log.warning("wave2 sync: %s", e)
+        finally:
+            _sync_lock.release()
+    with db() as conn:
+        top = int(one(conn, "SELECT COALESCE(MAX(id),0) FROM transactions")[0])
+        if since is None:
+            return {"top": top, "credits": []}
+        rows = all_(conn, "SELECT id, amount, kind, note FROM transactions WHERE user_id=? AND id>? AND kind IN ('w2_week','w2_card') "
+                          "ORDER BY id LIMIT 20", (uid, int(since)))
+        bal = core.balance_of(conn, uid)
+    return {"top": max([top] + [r[0] for r in rows]), "balance": bal, "ran": ran,
+            "credits": [{"id": r[0], "amount": int(r[1]), "kind": r[2], "note": r[3]} for r in rows]}
 
 
 # --------------------------------------------------------------------------
@@ -301,7 +340,7 @@ def process(limit=BATCH):
 
 def tick():
     n = 0
-    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("events", process), ("cards", powercards.process)):
+    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("chess", chessgame.sweep), ("events", process), ("cards", powercards.process)):
         try:
             n += fn() or 0
         except plus.CursorMoved:

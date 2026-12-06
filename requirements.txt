@@ -6,3 +6,4 @@ requests
 beautifulsoup4
 lxml
 feedparser
+chess==1.11.2
