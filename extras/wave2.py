@@ -6,7 +6,9 @@ extras/wave2.py — подключение «второй волны» (MSP 4.0)
   * weekmode.py   — 📅 режим недели (Неделя Башни, экспрессов, ничьих, мастеров, охоты, карт, возврата);
   * mastery.py    — 🎓 мастерство в каждой игре (20 уровней, награды и звания);
   * ptsreset.py   — 🛠 админ: «всем по 1 000 000» и выбор режима недели;
-  * chessgame.py  — ♟️ шахматы против бота (10 уровней, свой множитель у каждого; бот — chessbot.py).
+  * chessgame.py  — ♟️ шахматы против бота (10 уровней, свой множитель у каждого; бот — chessbot.py);
+  * chesspvp.py   — 👥 шахматы с другом на PTS (блиц / рапид / по переписке);
+  * favteams.py   — ⭐ «Мои команды»: любимые клубы, фильтр в ленте, уведомление за час до матча.
 
 Подключается из extras/__init__.py тремя вызовами: wave2.init(), wave2.register(app), wave2.scheduler().
 Только новые таблицы w2_* (CREATE TABLE IF NOT EXISTS), старые таблицы, игры и расчёт ставок не меняются:
@@ -24,14 +26,14 @@ from collections import defaultdict
 
 from fastapi import APIRouter, Request
 
-from . import boss, chessgame, core, mastery, plus, powercards, ptsreset, w2base, weekmode
+from . import boss, chessgame, chesspvp, core, favteams, mastery, plus, powercards, ptsreset, w2base, weekmode
 from .core import RNG, all_, auth, db, money, one
 
 log = logging.getLogger("mspbets.wave2")
 router = APIRouter(prefix="/api/v2/w2")
 
-ROUTERS = (router, powercards.router, boss.router, mastery.router, ptsreset.router, chessgame.router)
-SCHEMA = [*w2base.SCHEMA, *powercards.SCHEMA, *boss.SCHEMA, *mastery.SCHEMA, *chessgame.SCHEMA]
+ROUTERS = (router, powercards.router, boss.router, mastery.router, ptsreset.router, chessgame.router, chesspvp.router, favteams.router)
+SCHEMA = [*w2base.SCHEMA, *powercards.SCHEMA, *boss.SCHEMA, *mastery.SCHEMA, *chessgame.SCHEMA, *chesspvp.SCHEMA, *favteams.SCHEMA]
 TICK = 60
 BATCH = 1000
 
@@ -340,7 +342,7 @@ def process(limit=BATCH):
 
 def tick():
     n = 0
-    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("chess", chessgame.sweep), ("events", process), ("cards", powercards.process)):
+    for name, fn in (("recompute", recompute_week), ("capfix", compensate_caps), ("chess", chessgame.sweep), ("chesspvp", chesspvp.sweep), ("fav", favteams.notify_due), ("events", process), ("cards", powercards.process)):
         try:
             n += fn() or 0
         except plus.CursorMoved:

@@ -1,0 +1,30 @@
+/* MSPBETS — «⭐ Мои команды» (web/fav.js). Только свои классы fv-*. */
+.fv-tm { position: relative; }
+.fv-star { position: absolute; top: -6px; right: calc(50% - 38px); width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--surface-2, rgba(255, 255, 255, .06)); color: var(--muted); font-size: 15px; line-height: 26px; text-align: center; z-index: 1; }
+.fv-star.on { color: #ffcc33; background: rgba(255, 204, 51, .16); }
+.fv-star:active { transform: scale(.9); }
+.match.fv-match { box-shadow: inset 3px 0 0 #ffcc33; }
+.fv-hide { display: none !important; }
+.match.fv-flash { animation: fvflash 1.2s 2; }
+@keyframes fvflash { 50% { box-shadow: 0 0 0 3px #ffcc33; } }
+.lite .match.fv-flash { animation: none; box-shadow: 0 0 0 2px #ffcc33; }
+.chip.fv-chip { border-color: rgba(255, 204, 51, .55); }
+.chip.fv-chip.active { background: rgba(255, 204, 51, .22); border-color: #ffcc33; }
+.chip.fv-gear { padding-left: 10px; padding-right: 10px; }
+.fv-list { padding: 4px 0; }
+.fv-found:not(:empty) { margin-top: 8px; }
+.fv-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 12px; background: none; border: 0; border-bottom: 1px solid var(--line-2); text-align: left; color: inherit; font: inherit; }
+.fv-row:last-child { border-bottom: 0; }
+.fv-row .fv-star { position: static; flex: none; }
+.fv-ic { font-size: 18px; width: 24px; text-align: center; flex: none; }
+.fv-t { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 14px; }
+.fv-t small { font-size: 11.5px; color: var(--muted); }
+.fv-go { font-size: 20px; color: var(--muted); }
+.fv-switch { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.fv-switch input { position: absolute; opacity: 0; pointer-events: none; }
+.fv-sw { flex: none; width: 44px; height: 26px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line-2); position: relative; transition: background .2s; }
+.fv-sw::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .2s; }
+.fv-switch input:checked + .fv-sw { background: #ffcc33; border-color: #ffcc33; }
+.fv-switch input:checked + .fv-sw::after { transform: translateX(18px); }
+.fv-switch span:last-child { display: flex; flex-direction: column; font-size: 14px; }
+.fv-switch small { font-size: 11.5px; color: var(--muted); }

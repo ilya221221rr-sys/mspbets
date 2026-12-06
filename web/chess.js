@@ -21,14 +21,16 @@
 
   const hub = document.querySelector('#games .hub');
   if (hub) {
-    hub.insertAdjacentHTML('afterbegin', `<button class="hub-card wide" data-tab="chess" style="--hc:#e0b05a"><span class="ch-new">NEW</span><span class="hub-ico">♟️</span><span class="hub-name">Шахматы</span><span class="hub-sub">Против бота · 10 уровней · до ${x(LV[9][1])}</span></button>`);
+    hub.insertAdjacentHTML('afterbegin', `<button class="hub-card wide" data-tab="chess" style="--hc:#e0b05a"><span class="ch-new">NEW</span><span class="hub-ico">♟️</span><span class="hub-name">Шахматы</span><span class="hub-sub">Бот: 10 уровней до ${x(LV[9][1])} · или с другом на PTS</span></button>`);
   }
 
   const sec = document.createElement('section');
   sec.id = 'chess'; sec.className = 'panel hidden';
   sec.innerHTML = `<button class="back" type="button" data-tab="games">← Игры</button>
-    <div class="panel-head"><h2>Шахматы</h2><p>Обыграй бота: чем сильнее соперник, тем больше множитель. Ничья — ставка возвращается</p></div>
-    <div class="gcard">
+    <div class="panel-head"><h2>Шахматы</h2><p>Обыграй бота — чем сильнее соперник, тем больше множитель. Или сыграй с другом на PTS</p></div>
+    <div class="seg ch-mode" role="tablist"><button class="seg-btn active" type="button" data-action="ch-mode" data-v="bot">🤖 С ботом</button><button class="seg-btn" type="button" data-action="ch-mode" data-v="pvp">👥 С другом<i class="ch-badge hidden" id="ch-pvp-badge"></i></button></div>
+    <div id="ch-pvp" class="hidden"></div>
+    <div class="gcard" id="ch-bot">
       <div id="ch-setup">
         <div class="label">Уровень бота</div>
         <div class="ch-levels" id="ch-levels">${LV.map((l, i) => `<button type="button" class="ch-lv${i === 0 ? ' active' : ''}" data-action="ch-level" data-v="${i + 1}"><span class="ch-n">${i + 1}</span><b>${l[0]}</b><small>${x(l[1])}</small></button>`).join('')}</div>
@@ -60,7 +62,7 @@
 
   const CH = { level: 1, color: 'w', st: null, sel: null, busy: false, over: null, fen: null, last: null, promo: null, clk: 300000, clkAt: 0, flagging: false };
   const mmss = (ms) => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
-  const running = () => !!(CH.st && CH.st.my_turn && !CH.busy && !CH.over);
+  const running = () => !!(CH.st && CH.st.my_turn && !CH.busy && !CH.over && (CH.mode || 'bot') === 'bot');
   const clockLeft = () => (running() ? CH.clk - (Date.now() - CH.clkAt) : CH.clk);
   function setClock(st) { if (st && st.clock_ms != null) { CH.clk = st.clock_ms; CH.clkAt = Date.now(); } }
   function drawClock() {
@@ -98,16 +100,13 @@
     return m;
   };
 
-  function renderBoard() {
-    const st = CH.st;
-    const fen = CH.fen || (st && st.fen);
-    if (!fen) return;
+  // Общая отрисовка доски (её же использует «Шахматы с другом», web/chesspvp.js)
+  function boardHTML({ fen, flip, legal, sel, last, check, action }) {
     const pos = parseFen(fen);
-    const flip = (st ? st.color : CH.color) === 'b';
-    const lm = CH.busy || CH.over ? {} : legalMap();
-    const targets = CH.sel ? (lm[CH.sel] || []).map((u) => u.slice(2, 4)) : [];
-    const last = CH.last ? [CH.last.slice(0, 2), CH.last.slice(2, 4)] : [];
-    const chk = st && st.check;
+    const lm = {};
+    (legal || []).forEach((u) => { const a = u.slice(0, 2); (lm[a] = lm[a] || []).push(u); });
+    const targets = sel ? (lm[sel] || []).map((u) => u.slice(2, 4)) : [];
+    const lastSq = last ? [last.slice(0, 2), last.slice(2, 4)] : [];
     let h = '';
     for (let r = 0; r < 8; r++) {
       for (let f = 0; f < 8; f++) {
@@ -116,17 +115,27 @@
         const p = pos[sq];
         const dark = (file + rank) % 2 === 1 ? ' dk' : '';  // a1 — тёмное поле
         let cls = 'ch-sq' + dark;
-        if (last.includes(sq)) cls += ' last';
-        if (CH.sel === sq) cls += ' sel';
+        if (lastSq.includes(sq)) cls += ' last';
+        if (sel === sq) cls += ' sel';
         if (targets.includes(sq)) cls += p ? ' cap' : ' dot';
-        if (chk === sq && !CH.busy) cls += ' chk';
+        if (check === sq) cls += ' chk';
         if (lm[sq]) cls += ' mine';
         const coord = (f === 0 ? `<i class="rk">${rank}</i>` : '') + (r === 7 ? `<i class="fl">${FILES[file]}</i>` : '');
         const piece = p ? `<span class="ch-pc ${p === p.toUpperCase() ? 'w' : 'b'}">${GLYPH[p.toLowerCase()]}${VS}</span>` : '';
-        h += `<button type="button" class="${cls}" data-action="ch-sq" data-sq="${sq}">${piece}${coord}</button>`;
+        h += `<button type="button" class="${cls}" data-action="${action}" data-sq="${sq}">${piece}${coord}</button>`;
       }
     }
-    $('ch-board').innerHTML = h;
+    return h;
+  }
+
+  function renderBoard() {
+    const st = CH.st;
+    const fen = CH.fen || (st && st.fen);
+    if (!fen) return;
+    $('ch-board').innerHTML = boardHTML({
+      fen, flip: (st ? st.color : CH.color) === 'b', legal: CH.busy || CH.over || !st ? [] : st.legal,
+      sel: CH.sel, last: CH.last, check: CH.busy ? null : st && st.check, action: 'ch-sq',
+    });
   }
 
   function render() {
@@ -273,6 +282,17 @@
     CH.busy = true;
     try { const r = await post('/api/v2/chess/resign'); CH.busy = false; finish(r); } catch (e) { fail(e); } finally { CH.busy = false; render(); }
   };
+
+  // ---- режимы: с ботом / с другом ----
+  function setMode(m) {
+    CH.mode = m;
+    document.querySelectorAll('.ch-mode .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.v === m));
+    $('ch-bot').classList.toggle('hidden', m !== 'bot');
+    $('ch-pvp').classList.toggle('hidden', m !== 'pvp');
+    window.dispatchEvent(new CustomEvent('msp-chess-mode', { detail: m }));
+  }
+  M.actions['ch-mode'] = (el) => { haptic('light'); setMode(el.dataset.v); };
+  window.MSP_CHESS = { boardHTML, parseFen, localMove, mmss, GLYPH, VS, FILES, setMode, mode: () => CH.mode || 'bot' };
 
   CH.fen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   render();

@@ -1,0 +1,29 @@
+/* MSPBETS — «Шахматы с другом» (web/chesspvp.js). Только свои классы cp-* и ch-mode/ch-badge. */
+.ch-mode { display: flex; margin: 0 0 10px; }
+.ch-mode .seg-btn { flex: 1; position: relative; }
+.ch-badge { display: inline-block; margin-left: 6px; min-width: 18px; padding: 1px 5px; border-radius: 999px; background: #e23; color: #fff; font-style: normal; font-size: 11px; font-weight: 800; line-height: 16px; }
+.ch-badge.hidden, .cp-hubdot.hidden { display: none; }
+.cp-hubdot { position: absolute; bottom: 10px; right: 12px; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #e23; color: #fff; }
+#cp-tcs .ch-col { flex-direction: column; gap: 2px; line-height: 1.2; text-align: center; }
+.cp-code { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.cp-code .input { flex: 1; text-transform: uppercase; }
+.cp-list { padding: 4px 0; }
+.cp-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: none; border: 0; border-bottom: 1px solid var(--line-2); text-align: left; color: inherit; font: inherit; }
+.cp-row:last-child { border-bottom: 0; }
+.cp-row.turn { background: rgba(224, 176, 90, .12); }
+.cp-row.dim { opacity: .85; }
+.cp-ic { font-size: 20px; width: 26px; text-align: center; flex: none; }
+.cp-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.cp-t b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-t small { font-size: 11.5px; color: var(--muted); }
+.cp-tag { font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line-2); white-space: nowrap; }
+.cp-row.turn .cp-tag { background: #e0b05a; color: #1a1205; border-color: #e0b05a; }
+.cp-btns { display: flex; gap: 6px; flex: none; }
+.cp-player { display: flex; align-items: center; gap: 8px; margin: 6px auto; max-width: 440px; }
+.cp-player .ch-pc { font-size: 22px; }
+.cp-player b { flex: 1; min-width: 0; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cp-player b small { color: var(--muted); font-weight: 500; }
+.cp-offer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; padding: 8px 10px; margin: 6px 0; border-radius: 12px; background: rgba(224, 176, 90, .14); border: 1px solid rgba(224, 176, 90, .5); font-size: 13px; font-weight: 600; }
+.cp-offer.hidden, .cp-actions.hidden { display: none; }
+.cp-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+#cp-share-game { margin-top: 8px; }
