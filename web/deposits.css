@@ -1,0 +1,15 @@
+/* MSPBETS — «Вклады» (web/deposits.js). Только свои классы dp-*. */
+.dp-sum { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; gap: 6px; }
+.dp-sum small { display: block; font-size: 11px; color: var(--muted); } .dp-sum b { font-size: 15px; }
+.dp-plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.dp-plan { padding: 10px 6px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line-2); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.dp-plan b { font-size: 18px; color: var(--win); } .dp-plan small { font-size: 11px; color: var(--muted); }
+.dp-plan.active { border-color: #F5B83F; background: rgba(245, 184, 63, .14); }
+.dp-calc { margin: 10px 0; text-align: center; font-size: 13px; }
+.dp-dep { margin-bottom: 8px; }
+.dp-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dp-row small { color: var(--muted); font-size: 11.5px; }
+.dp-h { padding: 5px 0; border-bottom: 1px solid var(--line); } .dp-h:last-child { border-bottom: 0; }
+.dp-bar { height: 5px; border-radius: 5px; background: var(--surface-2); margin: 8px 0; overflow: hidden; }
+.dp-bar i { display: block; height: 100%; background: linear-gradient(90deg, #F5B83F, #2ECC71); }
+.dp-sum .win, .dp-dep .win, .dp-h .win, .dp-calc .win { color: var(--win); } .dp-h .lose { color: var(--lose); }
