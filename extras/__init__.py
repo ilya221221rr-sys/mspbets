@@ -14,6 +14,7 @@ import logging
 from . import analytics, betting, blackjack, cases, core, crash, dotanews, feed, games, newsreader, social, support, updates  # noqa: F401
 from . import plus  # рулетка, дуэли, джекпот, доп. рынки, VIP-кэшбэк (extras/plus.py)
 from . import wave1  # бонус и страховка экспресса, фрибеты, сезонный пропуск, карточки ставок (extras/wave1.py)
+from . import broadcast  # рассылка всем игрокам: текст / видео / фото, в фоне, с продолжением после перезапуска
 from . import wave2  # MSP 4.0: карты усилений, босс недели, режим недели, мастерство, сброс PTS (extras/wave2.py)
 
 log = logging.getLogger("mspbets.extras")
@@ -57,6 +58,7 @@ def _init():
     plus.init()
     wave1.init()
     wave2.init()
+    broadcast.init()
 
 
 async def startup():
@@ -67,6 +69,7 @@ async def startup():
     _tasks.append(asyncio.create_task(plus.scheduler()))
     _tasks.append(asyncio.create_task(wave1.scheduler()))
     _tasks.append(asyncio.create_task(wave2.scheduler()))
+    _tasks.append(asyncio.create_task(broadcast.scheduler()))
     log.info("extras запущены: игры, кейсы, краш, турниры, автозагрузка матчей")
 
 

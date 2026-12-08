@@ -316,30 +316,13 @@ async def start_message(message: Message):
     await bot.set_chat_menu_button(chat_id=message.chat.id, menu_button=MenuButtonWebApp(text="Открыть MSPBETS", web_app=WebAppInfo(url=BOT_WEBAPP_URL)))
 
 @dp.message(Command("broadcast"))
-async def cmd_broadcast(message: Message):
-    if message.from_user.id not in ADMIN_IDS:
-        await message.answer("⛔ У вас нет доступа к этой команде.")
-        return
-    
-    text = message.text.replace("/broadcast", "").strip()
-    if not text:
-        await message.answer("❌ Используйте: <code>/broadcast Текст сообщения</code>")
-        return
-    
-    await message.answer("⏳ Начинаю рассылку...")
-    
-    users = await asyncio.to_thread(_all_user_ids)
-    
-    success = 0
-    fail = 0
-    for u in users:
-        try:
-            await bot.send_message(chat_id=u[0], text=text, parse_mode="HTML")
-            success += 1
-        except Exception:
-            fail += 1
-    
-    await message.answer(f"✅ Рассылка завершена.\nОтправлено: {success}\nОшибок: {fail}")
+async def cmd_broadcast(message: Message): await extras.broadcast.cmd(message)  # текст / видео / фото — extras/broadcast.py
+
+@dp.message(Command("broadcast_stop"))
+async def cmd_broadcast_stop(message: Message): await extras.broadcast.cmd_stop(message)
+
+@dp.callback_query(F.data.startswith("bc:"))
+async def on_broadcast_btn(callback: CallbackQuery): await extras.broadcast.on_callback(callback)
 
 # --- ПОДДЕРЖКА (extras/support.py) ---
 # Админ: reply на обращение / /reply <номер> текст / /close <номер> / /tickets.
@@ -843,26 +826,12 @@ async def admin_broadcast(request: Request):
     body = await request.json()
     message_text = str(body.get("text", "")).strip()
 
-    def _users():
+    def _check():
         if ensure_user(user) not in ADMIN_IDS: raise HTTPException(403)
         if not message_text:
             raise HTTPException(400, "Текст сообщения не может быть пустым")
-        conn = get_db()
-        rows = conn.execute("SELECT user_id FROM users").fetchall()
-        conn.close()
-        return rows
-    users = await asyncio.to_thread(_users)
-
-    success_count = 0
-    for u in users:
-        try:
-            await bot.send_message(chat_id=u[0], text=message_text, parse_mode="HTML")
-            success_count += 1
-        except Exception:
-            pass
-        await asyncio.sleep(0.04)  # лимит Telegram ~30 сообщений/сек
-
-    return {"ok": True, "message": f"Сообщение отправлено {success_count} игрокам"}
+    await asyncio.to_thread(_check)
+    return await extras.broadcast.start_web(int(user["id"]), message_text)  # фоновая рассылка (extras/broadcast.py)
 
 @app.post("/api/promo/activate")
 def activate_promo(request: Request):
