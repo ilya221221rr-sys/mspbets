@@ -288,7 +288,7 @@
   //  Сервер досчитывает их сверкой; здесь мы просим сверку сразу и показываем начисление.
   // ==========================================================
   const SY = { since: null, t: 0, busy: false };
-  const GAME_RE = /\/api\/v2\/(games|ng|tower|roulette|crash|chess)\//;
+  const GAME_RE = /\/api\/v2\/((games|ng|tower|roulette|crash|chess|penalty)\/|vfoot\/watched)/; // vfoot — после трансляции, чтобы бонус не выдал счёт
   async function syncNow(retry = true) {
     if (SY.busy) { clearTimeout(SY.t); SY.t = setTimeout(() => syncNow(retry), 1500); return; }
     SY.busy = true;
