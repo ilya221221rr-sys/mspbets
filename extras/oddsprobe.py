@@ -34,6 +34,7 @@ SOURCES = [
 ]
 GEO = [("https://polymarket.com/api/geoblock", "country"), ("https://api.country.is/", "country")]
 TIMEOUT = 15
+PROBE_PAUSE = 3.0   # пауза между кругами эксперимента «обновляется ли снимок Fonbet»
 SNIP = 2500
 SHAPE_MAX = 1800
 _last = {"t": 0.0, "result": None}
@@ -146,11 +147,11 @@ def run_probe():
         out[i] = probe_one(*s)
     th = [threading.Thread(target=work, args=(i, s), daemon=True) for i, s in enumerate(srcs)]
     fon = {}
-    th.append(threading.Thread(target=lambda: fon.update(r=fonodds.self_check()), daemon=True))
+    th.append(threading.Thread(target=lambda: fon.update(r=fonodds.self_check(pause=PROBE_PAUSE)), daemon=True))
     for t in th:
         t.start()
     for t in th:
-        t.join(fonodds.LINE_TIMEOUT + fonodds.EVENT_TIMEOUT * 2 + 2)
+        t.join(fonodds.LINE_TIMEOUT + 60)
     return ([fon["r"]] if fon.get("r") else []) + [r for r in out if r]
 
 

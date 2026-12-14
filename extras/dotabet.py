@@ -332,7 +332,8 @@ def _price_fonbet(g, q, swap, bo, need, wr, wd):
         markets.append(mk("match", f"Победа в матче (BO{bo}, live)", q.get("match")))
     return {"open": not reason, "reason": reason, "suspended": False, "susp_left": 0, "why": None,
             "markets": markets, "max": MAX_BET, "min": MIN_BET, "delay": DELAY,
-            "map_no": map_no, "best_of": bo, "swap": swap, "source": "fonbet", "fon_age": q.get("age")}
+            "map_no": map_no, "best_of": bo, "swap": swap, "source": "fonbet", "fon_age": q.get("age"),
+            "fon_pv": q.get("pv"), "fon_chg": q.get("chg"), "fon_bust": q.get("bust")}
 
 
 # ------------------------------- приём ставки -------------------------------
