@@ -6,7 +6,8 @@ extras/oddsprobe.py — 🔧 проверка источников live-кэфо
 админу) за раз опрашивает известные открытые адреса линии и показывает: ответил ли сайт, код, время, размер, тип,
 сколько раз встретилось «Dota» и кусок ответа вокруг первого упоминания Dota — по нему пишется разбор кэфов.
 
-Ничего не пишет в базу, ставок не касается. Свои адреса можно добавить: ODDSPROBE_EXTRA="Имя|https://…;Имя2|https://…".
+Для JSON-ответов дополнительно отдаёт скелет структуры (shape) и пару объектов с Dota целиком (dota_items), а в region —
+страну и IP сервера (как его видят сайты). Ничего не пишет в базу, ставок не касается. Свои адреса можно добавить: ODDSPROBE_EXTRA="Имя|https://…;Имя2|https://…".
 """
 import os
 import re
@@ -23,20 +24,22 @@ router = APIRouter(prefix="/api/v2/dotalive/admin")
 
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
-# (имя, адрес, доп. заголовки) — публичные адреса, которые грузят сами сайты букмекеров в браузере
+# (имя, адрес, доп. заголовки) — публичные адреса, которые грузят сами сайты букмекеров в браузере.
+# Круг 1 (14.12.2026, с Render/Франкфурт): старые хосты Fonbet не существуют (DNS), Pinnacle — Cloudflare 403,
+# 1xBet/Melbet — редирект на /block (Германия закрыта), GG.BET — 404, BetBoom — 401 (антибот). Круг 2 — ниже.
 SOURCES = [
-    ("Fonbet (line01)", "https://line01.bkfon-resources.com/events/list?lang=ru&version=0", {}),
-    ("Fonbet (line02)", "https://line02.bkfon-resources.com/events/list?lang=ru&version=0", {}),
-    ("Fonbet (bk6bba)", "https://line-lb01-w.bk6bba-resources.com/events/list?lang=ru&version=0", {}),
-    ("Pinnacle", "https://guest.api.arcadia.pinnacle.com/0.1/sports/12/matchups?withSpecials=false&brandId=0",
-     {"X-API-Key": "CmX2KcMrXuFmNg6YFbmTxE0y9CIrOi0R", "Referer": "https://www.pinnacle.com/"}),
-    ("1xBet (live)", "https://1xbet.com/LiveFeed/Get1x2_VZip?sports=40&count=100&lng=ru&mode=4&getEmpty=true", {}),
-    ("Melbet (live)", "https://melbet.com/LiveFeed/Get1x2_VZip?sports=40&count=100&lng=ru&mode=4&getEmpty=true", {}),
-    ("GG.BET", "https://gg.bet/ru/dota-2", {}),
-    ("BetBoom", "https://betboom.ru/esport/dota-2", {}),
+    ("Fonbet (lb51 listBase)", "https://line-lb51.bk6bba-resources.com/events/listBase?lang=ru&scopeMarket=1600", {}),
+    ("Fonbet (lb52 listBase)", "https://line-lb52.bk6bba-resources.com/events/listBase?lang=ru&scopeMarket=1600", {}),
+    ("Fonbet (54w ma/list)", "https://line54w.bk6bba-resources.com/ma/events/list?lang=ru&version=0&scopeMarket=1600", {}),
+    ("Leon.ru (live)", "https://leon.ru/api-2/betline/events/inplay?ctag=ru-RU&hideClosed=true&flags=reg,urlv2,mm2,rrc,nodup", {}),
+    ("Leon.bet (live)", "https://leon.bet/api-2/betline/events/inplay?ctag=en-US&hideClosed=true&flags=reg,urlv2,mm2,rrc,nodup", {}),
+    ("Polymarket (поиск)", "https://gamma-api.polymarket.com/public-search?q=dota%202&events_status=active&limit_per_type=20", {}),
+    ("Polymarket (тег dota-2)", "https://gamma-api.polymarket.com/events?tag_slug=dota-2&active=true&closed=false&limit=50", {}),
 ]
-TIMEOUT = 10
-SNIP = 1500
+GEO = [("https://polymarket.com/api/geoblock", "country"), ("https://api.country.is/", "country")]
+TIMEOUT = 15
+SNIP = 2500
+SHAPE_MAX = 1800
 _last = {"t": 0.0}
 _busy = threading.Lock()
 
@@ -59,6 +62,60 @@ def _snippet(text):
     return text[a:a + SNIP]
 
 
+def _shape(v, depth=0):
+    """Скелет JSON: ключи, типы и длины списков (по первому элементу) — чтобы написать разбор по реальной структуре."""
+    if depth > 3:
+        return "…"
+    if isinstance(v, dict):
+        return {k: _shape(x, depth + 1) for k, x in list(v.items())[:25]}
+    if isinstance(v, list):
+        return [f"len={len(v)}", _shape(v[0], depth + 1)] if v else []
+    return type(v).__name__
+
+
+def _dota_items(data):
+    """Пара первых объектов JSON, где упоминается Dota (событие/матч целиком, не длиннее 6000 символов каждый).
+    Для линии Fonbet (sports + events + customFactors) — сами события Dota-турниров и их кэфы."""
+    import json
+    found = []
+    if isinstance(data, dict) and isinstance(data.get("sports"), list) and isinstance(data.get("events"), list):
+        ids = {x.get("id") for x in data["sports"] if isinstance(x, dict) and re.search(r"dota", str(x.get("name")), re.I)}
+        evs = [e for e in data["events"] if isinstance(e, dict) and e.get("sportId") in ids][:2]
+        facs = {f.get("e"): f for f in (data.get("customFactors") or []) if isinstance(f, dict)}
+        for e in evs:
+            found.append(json.dumps({"event": e, "factors": facs.get(e.get("id"))}, ensure_ascii=False)[:6000])
+        if found:
+            return found
+
+    def walk(v, depth=0):
+        if len(found) >= 2 or depth > 6:
+            return
+        if isinstance(v, dict):
+            txt = json.dumps(v, ensure_ascii=False)
+            if re.search(r"dota", txt, re.I) and len(txt) <= 6000:
+                found.append(txt)
+                return
+            for x in v.values():
+                walk(x, depth + 1)
+        elif isinstance(v, list):
+            for x in v[:3000]:
+                walk(x, depth + 1)
+    walk(data)
+    return found
+
+
+def server_geo():
+    for url, key in GEO:
+        try:
+            r = requests.get(url, timeout=6, headers={"User-Agent": UA})
+            j = r.json()
+            if j.get(key):
+                return f"{j[key]} · {j.get('ip', '')}".strip(" ·")
+        except Exception:
+            continue
+    return None
+
+
 def probe_one(name, url, headers):
     t0 = time.time()
     res = {"name": name, "url": url, "ok": False, "status": None, "ms": None, "bytes": 0, "type": None, "dota": 0,
@@ -70,6 +127,13 @@ def probe_one(name, url, headers):
         res.update(status=r.status_code, bytes=len(r.content or b""), type=(r.headers.get("content-type") or "")[:60],
                    dota=len(re.findall(r"dota", text, re.I)), snippet=_snippet(text), final_url=r.url[:200])
         res["ok"] = r.status_code == 200 and res["dota"] > 0
+        if "json" in res["type"] or text[:1] in "{[":
+            try:
+                data = r.json()
+                res["shape"] = str(_shape(data))[:SHAPE_MAX]
+                res["dota_items"] = _dota_items(data)
+            except Exception:
+                pass
         if r.status_code == 200 and re.search(r"access denied|forbidden|запрещ|недоступ|blocked|captcha|cloudflare", text[:4000], re.I):
             res["note"] = "похоже на блокировку / капчу"
     except Exception as e:
@@ -106,4 +170,4 @@ def oddsprobe(request: Request):
         res = run_probe()
     finally:
         _busy.release()
-    return {"results": res, "region": os.getenv("RENDER_REGION") or None, "at": core.now_iso()}
+    return {"results": res, "region": os.getenv("RENDER_REGION") or server_geo(), "at": core.now_iso()}
