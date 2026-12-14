@@ -7,7 +7,7 @@ extras/oddsprobe.py — 🔧 проверка источников live-кэфо
 сколько раз встретилось «Dota» и кусок ответа вокруг первого упоминания Dota — по нему пишется разбор кэфов.
 
 Для JSON-ответов дополнительно отдаёт скелет структуры (shape) и пару объектов с Dota целиком (dota_items), а в region —
-страну и IP сервера (как его видят сайты). Ничего не пишет в базу, ставок не касается. Свои адреса можно добавить: ODDSPROBE_EXTRA="Имя|https://…;Имя2|https://…".
+страну и IP сервера (как его видят сайты). POST /oddsprobe/send — последний результат файлом от бота в личку админу. Ничего не пишет в базу, ставок не касается. Свои адреса можно добавить: ODDSPROBE_EXTRA="Имя|https://…;Имя2|https://…".
 """
 import os
 import re
@@ -40,7 +40,7 @@ GEO = [("https://polymarket.com/api/geoblock", "country"), ("https://api.country
 TIMEOUT = 15
 SNIP = 2500
 SHAPE_MAX = 1800
-_last = {"t": 0.0}
+_last = {"t": 0.0, "result": None}
 _busy = threading.Lock()
 
 
@@ -170,4 +170,34 @@ def oddsprobe(request: Request):
         res = run_probe()
     finally:
         _busy.release()
-    return {"results": res, "region": os.getenv("RENDER_REGION") or server_geo(), "at": core.now_iso()}
+    out = {"results": res, "region": os.getenv("RENDER_REGION") or server_geo(), "at": core.now_iso()}
+    _last["result"] = out
+    return out
+
+
+async def _send_file(uid, raw, name):
+    from aiogram.types import BufferedInputFile
+    await core.ctx.bot.send_document(chat_id=uid, document=BufferedInputFile(raw, name),
+                                     caption="🔧 Проверка источников кэфов — перешли этот файл в чат разработки")
+
+
+@router.post("/oddsprobe/send")
+def oddsprobe_send(request: Request):
+    """Последний результат проверки — файлом в личку админу от бота (копирование в Telegram WebView часто не работает)."""
+    import asyncio
+    import json
+    user = auth(request)
+    uid = int(user["id"])
+    if uid not in (core.ctx.admin_ids or set()):
+        raise HTTPException(403, "Только для админа")
+    if not _last["result"]:
+        raise HTTPException(400, "Сначала нажми «Проверить источники кэфов»")
+    if not core.ctx.bot or not core.ctx.loop:
+        raise HTTPException(503, "Бот сейчас недоступен")
+    raw = json.dumps(_last["result"], ensure_ascii=False, indent=1).encode()
+    stamp = re.sub(r"\D", "", str(_last["result"].get("at") or ""))[:12]
+    try:
+        asyncio.run_coroutine_threadsafe(_send_file(uid, raw, f"oddsprobe_{stamp}.json"), core.ctx.loop).result(25)
+    except Exception as e:
+        raise HTTPException(502, f"Бот не смог отправить файл: {type(e).__name__}. Напиши боту /start и попробуй ещё раз")
+    return {"ok": True, "bytes": len(raw)}

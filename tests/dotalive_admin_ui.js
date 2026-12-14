@@ -44,6 +44,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     url: BASE + '/', runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc,
     beforeParse(w) {
       w.fetch = (u, o) => {
+        if (/admin\/oddsprobe\/send/.test(String(u))) { w.__sent = (w.__sent || 0) + 1; return Promise.resolve(new Response('{"ok":true,"bytes":1234}', { status: 200, headers: { 'Content-Type': 'application/json' } })); }
         if (/admin\/oddsprobe/.test(String(u))) return Promise.resolve(new Response(JSON.stringify({ region: 'frankfurt', results: [
           { name: 'Fonbet (line01)', ok: true, status: 200, ms: 140, bytes: 812345, dota: 12, snippet: '{"name":"Dota 2. PGL"}' },
           { name: '1xBet (live)', ok: false, status: 200, ms: 90, bytes: 900, dota: 0, note: 'похоже на блокировку / капчу', snippet: 'Access denied' },
@@ -71,7 +72,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const pr = $('dl-probe');
   check('результаты: 3 источника, Fonbet ✅, 1xBet ⚠️ с пометкой, Pinnacle ❌ с ошибкой', pr.querySelectorAll('.dl-pr').length === 3 && pr.querySelectorAll('.dl-pr.ok').length === 1
     && /⚠️ 1xBet/.test(pr.textContent) && /блокировку/.test(pr.textContent) && /❌ Pinnacle/.test(pr.textContent) && /ReadTimeout/.test(pr.textContent), pr.textContent.replace(/\s+/g, ' '));
-  check('кнопка «Скопировать результат»', !!pr.querySelector('[data-action="dl-probe-copy"]'));
+  check('кнопки «Прислать файлом в Telegram» и «Скопировать текстом»', !!pr.querySelector('[data-action="dl-probe-send"]') && !!pr.querySelector('[data-action="dl-probe-copy"]'));
+  pr.querySelector('[data-action="dl-probe-send"]').click(); await sleep(400);
+  check('«Прислать файлом» → запрос на сервер и сообщение «Файл отправлен»', w.__sent === 1 && /Файл отправлен/.test(d.body.textContent));
+  pr.querySelector('[data-action="dl-probe-copy"]').click(); await sleep(400);
+  const ta = d.querySelector('#dl-probe-txt textarea');
+  let pj = null; try { pj = JSON.parse(ta && ta.value); } catch (_) {}
+  check('«Скопировать текстом» → поле с полным JSON для ручного копирования (буфер в jsdom недоступен)', pj && pj.region === 'frankfurt' && pj.results.length === 3 && /вручную/.test(d.body.textContent), ta && ta.value.slice(0, 80));
   console.log('\n== Live-ставки включены по умолчанию (без DOTABET_ENABLED)');
   d.querySelector('#dl-body .dl-card.live').click(); await sleep(1200);
   const bc = d.querySelector('.dl-bet');

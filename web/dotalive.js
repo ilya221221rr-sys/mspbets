@@ -135,15 +135,33 @@
         ${r.results.map((x) => `<div class="dl-pr ${x.ok ? 'ok' : 'bad'}"><b>${x.ok ? '✅' : x.status === 200 ? '⚠️' : '❌'} ${esc(x.name)}</b>
           <small>${x.error ? esc(x.error) : `код ${x.status} · ${x.ms} мс · ${fmt(x.bytes)} байт · «Dota» ×${x.dota}${x.note ? ' · ' + esc(x.note) : ''}`}</small>
           ${x.snippet ? `<pre>${esc(x.snippet.slice(0, 400))}</pre>` : ''}</div>`).join('')}
-        <button type="button" class="btn btn-primary" data-action="dl-probe-copy">📋 Скопировать результат</button>
-        <div class="rtp-note">Отправь скопированный текст в чат разработки — по нему делается разбор кэфов.</div></div>`;
+        <button type="button" class="btn btn-primary" data-action="dl-probe-send">📨 Прислать файлом в Telegram</button>
+        <button type="button" class="btn" data-action="dl-probe-copy">📋 Скопировать текстом</button>
+        <div id="dl-probe-txt"></div>
+        <div class="rtp-note">Бот пришлёт файл в личку — перешли его в чат разработки. По нему делается разбор кэфов.</div></div>`;
     } catch (e) { box.innerHTML = ''; fail(e); }
     finally { el.disabled = false; }
   };
+  M.actions['dl-probe-send'] = async (el) => {
+    el.disabled = true;
+    try { await M.post('/api/v2/dotalive/admin/oddsprobe/send', {}); M.ok('Файл отправлен ботом в личку — перешли его в чат разработки'); }
+    catch (e) { fail(e); }
+    finally { el.disabled = false; }
+  };
+  // Копирование в Telegram WebView часто запрещено (а execCommand молча ничего не делает), поэтому всегда показываем поле
+  // с текстом: если буфер не сработал — выделяешь и копируешь вручную.
   M.actions['dl-probe-copy'] = async () => {
     const txt = JSON.stringify(DL.probe || {}, null, 1);
-    const done = M.U && M.U.copyText ? await M.U.copyText(txt) : false;
-    if (done) M.ok('Скопировано — отправь в чат разработки'); else M.toast('Не удалось скопировать', 'err');
+    const box = $('dl-probe-txt');
+    if (box) {
+      box.innerHTML = '<textarea class="dl-probe-ta" readonly></textarea><small class="dl-probe-hint">Если не скопировалось само: нажми в поле → «Выделить всё» → «Копировать».</small>';
+      const ta = box.querySelector('textarea'); ta.value = txt;
+      ta.focus(); ta.select(); try { ta.setSelectionRange(0, txt.length); } catch (_) {}
+    }
+    let done = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); done = true; } } catch (_) {}
+    if (!done) { try { done = !!document.execCommand('copy'); } catch (_) {} }
+    if (done) M.ok('Скопировано — отправь в чат разработки'); else M.toast('Буфер недоступен — скопируй из поля вручную или пришли файлом', 'err');
   };
 
   const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };

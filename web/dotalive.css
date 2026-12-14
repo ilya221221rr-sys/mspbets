@@ -203,3 +203,5 @@ html.lite .dl-dot { animation: none; box-shadow: 0 0 6px rgba(239, 68, 68, .8); 
 .dl-pr pre { margin: 4px 0 0; padding: 6px; border-radius: 8px; background: var(--surface-2); font-size: 10px; white-space: pre-wrap; word-break: break-all; max-height: 120px; overflow: auto; }
 .dl-pr.ok b { color: var(--win, #2EE59D); }
 .dl-probe .btn { width: 100%; margin-top: 8px; }
+.dl-probe-ta { width: 100%; height: 140px; margin-top: 8px; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; font: 10px/1.3 monospace; resize: vertical; }
+.dl-probe-hint { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
