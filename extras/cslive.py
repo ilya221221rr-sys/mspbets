@@ -47,11 +47,6 @@ SOON_S = 10 * 60                                          # опрашиваем
 IDLE_POLL = 30                                            # матч ещё не в live у букмекера — опрос раз в 30 с
 REFUND_AFTER = 24 * 3600
 PANDA_RETRY = 180
-# Победа на карте засчитывается, только если новый счёт карт в линии держится CONFIRM_S секунд
-# (букмекер иногда на мгновение показывает неверный счёт и тут же исправляет). 0 — сразу, как раньше.
-CONFIRM_S = max(0, int(os.getenv("LIVE_MAP_CONFIRM_S", "20")))
-CHECK_DAYS = 14          # сверка карт с PandaScore — для матчей, рассчитанных за последние 14 дней
-CHECK_GIVEUP_H = 48      # PandaScore так и не дал карты — сверку прекращаем, админу сообщение
 ISO = "%Y-%m-%dT%H:%M:%S+00:00"
 BO_RE = re.compile(r"\bbo\s*([1-7])\b", re.I)
 
@@ -67,9 +62,6 @@ SCHEMA = [
     """CREATE TABLE IF NOT EXISTS cs_map_results (
         event_id INTEGER NOT NULL, map_no INTEGER NOT NULL, winner TEXT NOT NULL, source TEXT NOT NULL,
         created_at TEXT NOT NULL, PRIMARY KEY (event_id, map_no))""",
-    # сверка карт с PandaScore после окончания матча (reconcile): одна строка на матч
-    """CREATE TABLE IF NOT EXISTS cs_map_checks (
-        event_id INTEGER PRIMARY KEY, checked_at TEXT NOT NULL, status TEXT NOT NULL, fixed INTEGER NOT NULL DEFAULT 0, note TEXT)""",
 ]
 COLS = ("id, user_id, event_id, market, pick, team, label, map_no, best_of, maps_home, maps_away, rounds_home, rounds_away, "
         "amount, odds, status, payout, created_at, settled_at")
@@ -79,8 +71,7 @@ _state = {"t": 0.0, "games": {}, "order": [], "error": None}
 _events = {"t": 0.0, "rows": []}
 _lock = threading.Lock()
 _map_no = {}       # event_id → номер идущей карты (по последнему счёту в линии)
-_prev = {}         # event_id → последний ПОДТВЕРЖДЁННЫЙ счёт карт (хозяин, гость) — кто выиграл карту
-_pend = {}         # event_id → (новый счёт, когда впервые увиден) — ждёт подтверждения CONFIRM_S
+_prev = {}         # event_id → прошлый счёт карт (хозяин, гость) — кто выиграл карту
 _pending = {}      # token → заявка на ставку (ждёт подтверждения через DELAY секунд)
 _plock = threading.Lock()
 _panda_tried = {}  # event_id → когда спрашивали PandaScore
@@ -192,31 +183,6 @@ def _map_winner(prev, cur):
     return None
 
 
-def track_series(prev_d, pend_d, key, cur, now, confirm_s=None):
-    """Счёт карт из линии → (номер сыгранной карты, 'home'/'away'), когда новый счёт продержался confirm_s секунд.
-    prev_d — подтверждённые счета, pend_d — ждущие подтверждения. Скачок на две карты / откат — новый счёт принимаем
-    без победителя (не выдумываем). Мигнувший и вернувшийся назад счёт ничего не засчитывает."""
-    confirm_s = CONFIRM_S if confirm_s is None else confirm_s
-    cur = tuple(cur)
-    prev = prev_d.get(key)
-    if prev is None or cur == prev:
-        prev_d[key] = cur
-        pend_d.pop(key, None)
-        return None
-    if confirm_s <= 0:
-        prev_d[key] = cur
-        return _map_winner(prev, cur)
-    p = pend_d.get(key)
-    if not p or p[0] != cur:
-        pend_d[key] = (cur, now)
-        return None
-    if now - p[1] < confirm_s:
-        return None
-    pend_d.pop(key, None)
-    prev_d[key] = cur
-    return _map_winner(prev, cur)
-
-
 def _save_results(wins):
     if not wins:
         return
@@ -244,9 +210,10 @@ def _build(events, cand, now):
             if q["status"] != "ok":
                 continue
         g = game_from_quote(ev, q)
-        w = track_series(_prev, _pend, eid, g["maps"], now)
+        w = _map_winner(_prev.get(eid), tuple(g["maps"]))
         if w:
             wins.append((eid, w[0], w[1]))
+        _prev[eid] = tuple(g["maps"])
         games[eid] = g
         order.append(eid)
     return games, order, wins
@@ -276,7 +243,7 @@ def refresh(force=False):
         games, order, wins = _build(events, cand, now)
         _save_results(wins)
         keep = {ev["id"] for ev in events}
-        for d in (_map_no, _prev, _pend):
+        for d in (_map_no, _prev):
             for k in [k for k in d if k not in keep]:
                 d.pop(k, None)
         st.update(t=now, games=games, order=order, error=None)
@@ -530,132 +497,11 @@ def settle(limit=300):
     return n
 
 
-# ------------------------------- сверка карт с PandaScore -------------------------------
-def panda_detail(ext_id):
-    """Матч PandaScore подробно: {opponents: [{id, name}], status, winner: 'home'/'away'/None, bo, maps: {n: 'home'/'away'},
-    games: [{n, status, winner}], complete: карты сходятся с итогом матча}. Первый соперник = хозяин ленты. None — не матч PandaScore."""
-    from . import feed
-    if not feed.PANDA_TOKEN or not str(ext_id or "").startswith("ps:"):
-        return None
-    m = feed._panda(f"/matches/{str(ext_id).rsplit(':', 1)[-1]}")
-    opp = [o["opponent"] for o in m.get("opponents", []) if o.get("opponent")]
-    ids = [o.get("id") for o in opp]
-    side = lambda tid: ("home" if tid == ids[0] else "away") if len(ids) == 2 and tid in ids else None
-    maps, games = {}, []
-    for gm in sorted(m.get("games") or [], key=lambda g: g.get("position") or 0):
-        w = side((gm.get("winner") or {}).get("id"))
-        games.append({"n": gm.get("position"), "status": gm.get("status"), "winner": w})
-        if gm.get("status") == "finished" and w and gm.get("position"):
-            maps[int(gm["position"])] = w
-    bo = int(m.get("number_of_games") or 0)
-    winner = side(m.get("winner_id"))
-    need = (bo + 1) // 2 if bo else 0
-    won = {s: sum(1 for v in maps.values() if v == s) for s in ("home", "away")}
-    complete = bool(m.get("status") == "finished" and winner and need and won[winner] == need and won["home" if winner == "away" else "away"] < need
-                    and sorted(maps) == list(range(1, len(maps) + 1)))
-    return {"opponents": [{"id": o.get("id"), "name": o.get("name")} for o in opp], "status": m.get("status"), "winner": winner,
-            "bo": bo, "maps": maps, "games": games, "complete": complete}
-
-
-def reconcile(limit=3):
-    """После расчёта матча сверяем карты (по скачку счёта в линии Fonbet) с PandaScore.
-    Ставка на карту ошибочно проиграна → доплачиваем выигрыш и пишем игроку; ошибочно выиграна → не списываем, пишем админу.
-    PandaScore даёт данные, только если они сходятся с итогом матча (complete). Возвращает число исправленных ставок."""
-    now = datetime.now(timezone.utc)
-    since = (now - timedelta(days=CHECK_DAYS)).strftime(ISO)
-    with db() as conn:
-        rows = all_(conn, """SELECT DISTINCT b.event_id, f.ext_id, e.title, e.starts_at FROM cs_live_bets b JOIN events e ON e.id=b.event_id
-                             LEFT JOIN feed_events f ON f.event_id=b.event_id
-                             WHERE b.market='map' AND b.status IN ('won','lost') AND e.status='settled' AND e.starts_at>=?
-                               AND b.event_id NOT IN (SELECT event_id FROM cs_map_checks) LIMIT ?""", (since, limit * 3))
-    fixed, admin_notes, done = 0, [], 0
-    for eid, ext, title, starts in rows:
-        if done >= limit:
-            break
-        if time.time() - _panda_tried.get(("chk", eid), 0) < PANDA_RETRY:
-            continue
-        _panda_tried[("chk", eid)] = time.time()
-        done += 1
-        try:
-            d = panda_detail(ext)
-        except Exception as e:
-            log.warning("cslive reconcile %s: %s", ext, e)
-            continue
-        try:
-            age_h = (now - datetime.fromisoformat(starts)).total_seconds() / 3600
-        except (TypeError, ValueError):
-            age_h = 999
-        if not d or not d["complete"]:
-            if age_h > CHECK_GIVEUP_H:
-                with db() as conn:
-                    conn.execute("INSERT OR IGNORE INTO cs_map_checks (event_id, checked_at, status, note) VALUES (?,?,?,?)",
-                                 (eid, now_iso(), "nodata", "PandaScore не дал карт" if d else "матч не из PandaScore"))
-            continue
-        f, wrong_won, notes = _apply_check(eid, title, d["maps"])
-        fixed += f
-        if f or wrong_won:
-            admin_notes.append(f"🛠 <b>Сверка карт CS2</b>: {title}\nПо PandaScore: " +
-                               ", ".join(f"к{n} — {'хозяин' if s == 'home' else 'гость'}" for n, s in sorted(d["maps"].items())) +
-                               (f"\nДоплачено ошибочно проигранных: <b>{f}</b>" if f else "") +
-                               (f"\n⚠️ Ошибочно выиграно (не списывали): {wrong_won}" if wrong_won else ""))
-        if notes:
-            try:
-                with db() as conn:
-                    core.notify_many(conn, notes)
-            except Exception as e:
-                log.warning("cslive reconcile notify: %s", e)
-    if admin_notes and core.ctx.admin_ids:
-        try:
-            with db() as conn:
-                core.notify_many(conn, [(a, n) for a in core.ctx.admin_ids for n in admin_notes])
-        except Exception as e:
-            log.warning("cslive reconcile admin: %s", e)
-    return fixed
-
-
-def _apply_check(eid, title, maps):
-    """Исправить итоги карт и ставки на карты матча по картам PandaScore. → (доплачено ставок, ошибочно выиграно, уведомления)."""
-    fixed, wrong_won, notes = 0, 0, []
-    with db() as conn:
-        for n, side in maps.items():
-            row = one(conn, "SELECT winner FROM cs_map_results WHERE event_id=? AND map_no=?", (eid, n))
-            if row and row[0] != side:
-                conn.execute("UPDATE cs_map_results SET winner=?, source='pandascore-fix' WHERE event_id=? AND map_no=?", (side, eid, n))
-            elif not row:
-                conn.execute("INSERT OR IGNORE INTO cs_map_results (event_id, map_no, winner, source, created_at) VALUES (?,?,?,?,?)",
-                             (eid, n, side, "pandascore", now_iso()))
-        bets = [dict(zip(KEYS, r)) for r in all_(conn, f"SELECT {COLS} FROM cs_live_bets WHERE event_id=? AND market='map' AND status IN ('won','lost')", (eid,))]
-    for b in bets:
-        side = maps.get(int(b["map_no"]))
-        if not side:
-            continue
-        should = "won" if side == b["pick"] else "lost"
-        if should == b["status"]:
-            continue
-        if should == "lost":
-            wrong_won += 1
-            continue
-        pay = core.pay(b["amount"], b["odds"])
-        with user_lock(int(b["user_id"])), db() as conn:
-            cur = conn.execute("UPDATE cs_live_bets SET status='won', payout=?, settled_at=? WHERE id=? AND status='lost'", (pay, now_iso(), b["id"]))
-            if core.changed(cur, conn) != 1:
-                continue
-            core.adjust(conn, b["user_id"], pay, "win", f"Пересчёт live-ставки CS2 (сверка карт): {title} — {b['label']}", ref=f"clb:{b['id']}")
-        fixed += 1
-        notes.append((int(b["user_id"]), f"🛠 <b>Ставка пересчитана в твою пользу</b>\n{title}\n{b['label']} · кф {b['odds']:.2f}\n"
-                                         f"Карту засчитали неверно — исправили по итогам матча: <b>+{money(pay)} PTS</b>"))
-    with db() as conn:
-        conn.execute("INSERT OR REPLACE INTO cs_map_checks (event_id, checked_at, status, fixed, note) VALUES (?,?,?,?,?)",
-                     (eid, now_iso(), "fixed" if fixed or wrong_won else "ok", fixed, f"ошибочно выиграно: {wrong_won}" if wrong_won else None))
-    return fixed, wrong_won, notes
-
-
 def _reset_for_tests():
     _state.update(t=0.0, games={}, order=[], error=None)
     _events.update(t=0.0, rows=[])
     _map_no.clear()
     _prev.clear()
-    _pend.clear()
     _pending.clear()
     _panda_tried.clear()
     _panda_games.clear()

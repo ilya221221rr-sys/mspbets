@@ -231,23 +231,11 @@ def norm_team(s):
     return re.sub(r"[^0-9a-zа-я]+", "", s)
 
 
-# Остаток названия, по которому это ДРУГОЙ состав той же организации: «WBT» ≠ «WBT Academy», «NAVI» ≠ «NAVI Junior»,
-# «Vitality» ≠ «Vitality.Bee», «MOUZ» ≠ «MOUZ NXT», «Spirit» ≠ «Spirit 2», женские составы (fe / female / women).
-_SQUAD = re.compile(r"^(?:academy|academ|akademiya|akademia|академия|акад|junior|juniors|jr|j|youth|young|youngsters|next|nxt|rising|talent|"
-                    r"bee|fe|fem|female|women|w|ladies|girls|a|b|ii|iii|\d+)$|academy|академ|junior|youth|female|women")
-
-
 def same_team(a, b):
     a, b = norm_team(a), norm_team(b)
     if not a or not b:
         return False
-    if a == b:
-        return True
-    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
-    if len(short) < 3 or short not in long_:
-        return False
-    rest = long_.replace(short, "", 1)
-    return not _SQUAD.search(rest)   # «Team Spirit» ~ «Spirit», но академия / второй / женский состав — другая команда
+    return a == b or (min(len(a), len(b)) >= 3 and (a in b or b in a))
 
 
 def _feed_events():

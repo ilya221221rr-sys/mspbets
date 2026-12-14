@@ -167,30 +167,13 @@ def dota_matches(line):
     return sport_matches(line, "dota")
 
 
-def _exact(a, b):
-    from .dotalive import norm_team
-    return norm_team(a) == norm_team(b)
-
-
 def pair(feed_ev, matches):
-    """Матч Fonbet для события ленты: обе команды совпали. Возвращает (матч, team1_это_гость) или (None, None).
-    Несколько подходящих матчей (например, основной состав и академия) — берём тот, где названия совпали точно;
-    если и так не понять — не привязываем вовсе: лучше без live-кэфов, чем расчёт по чужому матчу."""
-    cands = []
+    """Матч Fonbet для события ленты: обе команды совпали. Возвращает (матч, team1_это_гость) или (None, None)."""
     for m in matches:
         if _same(m["t1"], feed_ev["home"]) and _same(m["t2"], feed_ev["away"]):
-            cands.append((m, False))
-        elif _same(m["t1"], feed_ev["away"]) and _same(m["t2"], feed_ev["home"]):
-            cands.append((m, True))
-    if len(cands) == 1:
-        return cands[0]
-    exact = [(m, sw) for m, sw in cands
-             if _exact(m["t2" if sw else "t1"], feed_ev["home"]) and _exact(m["t1" if sw else "t2"], feed_ev["away"])]
-    if len(exact) == 1:
-        return exact[0]
-    if cands:
-        log.info("fonodds: неоднозначная пара для «%s — %s»: %s", feed_ev["home"], feed_ev["away"],
-                 "; ".join(f"{m['t1']} — {m['t2']}" for m, _ in cands[:4]))
+            return m, False
+        if _same(m["t1"], feed_ev["away"]) and _same(m["t2"], feed_ev["home"]):
+            return m, True
     return None, None
 
 

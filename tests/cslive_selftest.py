@@ -22,7 +22,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); os.chdir(ROOT)
 DB = os.path.join(tempfile.mkdtemp(), "db.db")
 STEAM_TMP = os.path.join(tempfile.mkdtemp(), "s.json")
-os.environ.update(LIVE_MAP_CONFIRM_S="0", BOT_TOKEN="123456:TESTTOKEN", TURSO_DATABASE_URL="x", TURSO_AUTH_TOKEN="y", ADMIN_IDS="1", FEED_ENABLED="0", PLUS_BG="0",
+os.environ.update(BOT_TOKEN="123456:TESTTOKEN", TURSO_DATABASE_URL="x", TURSO_AUTH_TOKEN="y", ADMIN_IDS="1", FEED_ENABLED="0", PLUS_BG="0",
                   DOTABET_DELAY="1", DOTABET_SOURCE="model", CSBET_DELAY="0.6", DOTALIVE_FIXTURE=STEAM_TMP)
 import libsql
 _real = libsql.connect
