@@ -519,7 +519,8 @@ c.get("/api/me", headers=HA)
 check("обычному игроку — 403", c.get("/api/v2/dotalive/admin/oddsprobe", headers=H).status_code == 403)
 rp = c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA)
 res = {x["name"]: x for x in rp.json().get("results", [])}
-check("админу — результаты: цепочка Fonbet + все источники", rp.status_code == 200 and len(res) == len(OP.SOURCES) + 1, rp.text[:300])
+check("админу — результаты: цепочка Fonbet + сырые данные (драфт?) + все источники", rp.status_code == 200 and len(res) == len(OP.SOURCES) + 2
+      and "Fonbet: сырые данные матча (есть ли драфт?)" in res, rp.text[:300])
 check("страна и IP сервера, как их видят сайты", rp.json().get("region") == "DE · 3.120.0.1", rp.json().get("region"))
 fb = res.get("Fonbet: линия → матч Dota → кэфы", {})
 check("Fonbet: линия → live-матч Dota → снимок матча → кэфы П1/П2", fb.get("ok") and fb["dota"] == 1 and '"match_odds": [1.65, 2.2, false]' in fb["snippet"]
@@ -553,6 +554,8 @@ import json as _json
 check("отправка файлом: бот прислал админу JSON-файл с последним результатом", rs.status_code == 200 and len(_sent) == 1 and _sent[0][0] == 1
       and _sent[0][1].startswith("oddsprobe_") and _sent[0][1].endswith(".json")
       and _json.loads(_sent[0][2])["region"] == "DE · 3.120.0.1", (rs.text, _sent[:1]))
+check("в файле — полные сырые данные Fonbet (fon_raw), на экране их нет", "fon_raw" in _json.loads(_sent[0][2]) and "fon_raw" not in rp.json(),
+      list(_json.loads(_sent[0][2]).keys()))
 core.ctx.bot = None
 check("бот недоступен → 503 с понятным текстом", c.post("/api/v2/dotalive/admin/oddsprobe/send", headers=HA).status_code == 503)
 core.ctx.bot, core.ctx.loop = _old_bot, _old_loop

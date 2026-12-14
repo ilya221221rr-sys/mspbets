@@ -9,6 +9,7 @@ extras/oddsprobe.py — 🔧 проверка источников live-кэфо
 Для JSON-ответов дополнительно отдаёт скелет структуры (shape) и пару объектов с Dota целиком (dota_items), а в region —
 страну и IP сервера (как его видят сайты). POST /oddsprobe/send — последний результат файлом от бота в личку админу. Ничего не пишет в базу, ставок не касается. Свои адреса можно добавить: ODDSPROBE_EXTRA="Имя|https://…;Имя2|https://…".
 """
+import json
 import os
 import re
 import threading
@@ -17,7 +18,7 @@ import time
 import requests
 from fastapi import APIRouter, HTTPException, Request
 
-from . import core, fonodds
+from . import core, fonodds, fonraw
 from .core import auth
 
 router = APIRouter(prefix="/api/v2/dotalive/admin")
@@ -148,11 +149,28 @@ def run_probe():
     th = [threading.Thread(target=work, args=(i, s), daemon=True) for i, s in enumerate(srcs)]
     fon = {}
     th.append(threading.Thread(target=lambda: fon.update(r=fonodds.self_check(pause=PROBE_PAUSE)), daemon=True))
+    th.append(threading.Thread(target=lambda: fon.update(raw=fonraw.raw_dump()), daemon=True))   # есть ли драфт у Fonbet
     for t in th:
         t.start()
     for t in th:
         t.join(fonodds.LINE_TIMEOUT + 60)
-    return ([fon["r"]] if fon.get("r") else []) + [r for r in out if r]
+    _last["raw"] = fon.get("raw")
+    return ([fon["r"]] if fon.get("r") else []) + ([raw_row(fon["raw"])] if fon.get("raw") else []) + [r for r in out if r]
+
+
+def raw_row(raw):
+    """Строка «сырые данные Fonbet» для экрана проверки (полные данные — в файле, ключ fon_raw)."""
+    ms = raw.get("matches") or []
+    sc = raw.get("sportscast") or {}
+    brief = {"матчи": [{"матч": m.get("match"), "live": m.get("live"), "поля события": m.get("event_keys"),
+                        "поля eventMiscs": m.get("misc_keys"), "liveEventInfos": bool(m.get("liveEventInfos")),
+                        "совпадения": len(m.get("hints") or []), "ошибка": m.get("error")} for m in ms],
+             "матч-центр": {"путь": sc.get("list_path"), "трансляций": sc.get("items"), "наш матч": bool(sc.get("ours")),
+                            "поток событий": bool((sc.get("events") or {}).get("types")), "ошибка": sc.get("error")}}
+    return {"name": raw.get("name"), "url": "fonbet /events/event + /sportscast", "ok": bool(raw.get("ok")),
+            "status": 200 if not raw.get("error") else None, "ms": raw.get("ms"), "bytes": raw.get("line_bytes") or 0,
+            "type": "application/json", "dota": raw.get("dota_total") or 0, "note": raw.get("verdict"),
+            "snippet": json.dumps(brief, ensure_ascii=False, default=str)[:3000], "error": raw.get("error")}
 
 
 @router.get("/oddsprobe")
@@ -174,6 +192,7 @@ def oddsprobe(request: Request):
     finally:
         _busy.release()
     out = {"results": res, "region": os.getenv("RENDER_REGION") or geo.get("v"), "at": core.now_iso(), "fonbet_live": fonodds.status()}
+    _last["full"] = {**out, "fon_raw": _last.get("raw")}   # в файл — с сырыми данными; на экран — без (они большие)
     _last["result"] = out
     return out
 
@@ -197,7 +216,7 @@ def oddsprobe_send(request: Request):
         raise HTTPException(400, "Сначала нажми «Проверить источники кэфов»")
     if not core.ctx.bot or not core.ctx.loop:
         raise HTTPException(503, "Бот сейчас недоступен")
-    raw = json.dumps(_last["result"], ensure_ascii=False, indent=1).encode()
+    raw = json.dumps(_last.get("full") or _last["result"], ensure_ascii=False, indent=1, default=str).encode()
     stamp = re.sub(r"\D", "", str(_last["result"].get("at") or ""))[:12]
     try:
         asyncio.run_coroutine_threadsafe(_send_file(uid, raw, f"oddsprobe_{stamp}.json"), core.ctx.loop).result(25)
