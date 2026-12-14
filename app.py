@@ -519,13 +519,16 @@ def express_bet(request: Request):
 @app.get("/api/history")
 def get_history(request: Request):
     uid = ensure_user(current_user(request))
+    extras.livebets.warm(uid)  # live-ставки Dota 2 / CS2 в истории (extras/livebets.py)
     with extras.core.db() as conn:
-        return extras.betting.history_for(conn, uid)
+        return extras.livebets.merge_history(conn, uid, extras.betting.history_for(conn, uid))
 
 # --- ВЫКУП СТАВКИ ---
 @app.get("/api/cashout/offer")
 def cashout_offer(kind: str, id: int, request: Request):
     uid = ensure_user(current_user(request))
+    if kind in extras.livebets.KINDS:  # выкуп live-ставки (extras/livebets.py)
+        return {"offer": extras.livebets.offer(uid, kind, id)}
     with extras.core.db() as conn:
         return {"offer": extras.betting.get_offer(conn, uid, kind, id)}
 
@@ -538,6 +541,9 @@ def cashout_bet(request: Request):
         expected = int(expected) if expected is not None else None
     except Exception:
         raise HTTPException(400, "Неверные данные")
+    if str(body.get("kind")) in extras.livebets.KINDS:  # выкуп live-ставки (extras/livebets.py)
+        res = extras.livebets.cashout(uid, str(body.get("kind")), bet_id, expected)
+        return {"ok": True, "amount": res["amount"], "balance": res["balance"], "message": f"Ставка выкуплена: +{res['amount']} PTS"}
     with extras.core.user_lock(uid), extras.core.db() as conn:
         res = extras.betting.cashout(conn, uid, str(body.get("kind", "single")), bet_id, expected)
     return {"ok": True, "amount": res["amount"], "balance": res["balance"], "message": f"Ставка выкуплена: +{res['amount']} PTS"}
