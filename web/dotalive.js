@@ -3,7 +3,8 @@
    Баннер над лентой матчей → список идущих матчей Dota 2 ИЗ ЛЕНТЫ СТАВОК → экран матча:
    счёт, время, серия, преимущество по золоту (график), башни/бараки/Рошан, мини-карта с героями,
    пики и баны, таблица игроков (K/D/A, добивания, золото, уровень, предметы).
-   Данные обновляются каждые 15 секунд, пока экран открыт (сервер кеширует источник для всех).
+   Экран матча обновляется с частотой кеша сервера (Steam — 5 с, OpenDota — 45 с), список — раз в 15 с,
+   баннер — раз в минуту; только пока экран открыт и приложение на переднем плане.
    app.js не трогаем: баннер вставляется в #matches, вкладка — через MSP.tabs.
    ========================================================== */
 (() => {
@@ -17,7 +18,10 @@
   if (!main || !matches) return;
 
   const CDN = 'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/';
-  const POLL = 15000, BANNER_POLL = 60000;
+  const LIST_POLL = 15000, BANNER_POLL = 60000;
+  // экран матча: как часто обновляется кеш сервера (refresh из ответа: Steam 5 с, OpenDota 45 с), но не чаще 5 с
+  const matchPoll = () => Math.max(5, Number((DL.game || {}).refresh) || 15) * 1000;
+  const curPoll = () => (DL.view === 'match' ? matchPoll() : LIST_POLL);
   const DL = { view: 'list', id: null, list: null, game: null, got: 0, timer: 0, tick: 0, bannerTimer: 0, constP: null, busy: false };
 
   // ---------- справочник героев/предметов (лениво, ~25 КБ) ----------
@@ -105,7 +109,7 @@
 
   function footer(d) {
     const src = d.source === 'steam' ? 'Steam' : d.source === 'opendota' ? 'OpenDota' : '—';
-    return `<div class="rtp-note">Данные: ${src} · задержка трансляции ~2 мин · обновление каждые ${Math.round(POLL / 1000)} с</div>`;
+    return `<div class="rtp-note">Данные: ${src} · задержка трансляции ~2 мин · обновление каждые ${Math.round(curPoll() / 1000)} с</div>`;
   }
 
   const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
@@ -235,7 +239,14 @@
     try {
       await loadConst();
       if (DL.view === 'match' && DL.id) {
-        try { DL.game = await api('/api/v2/dotalive/match/' + encodeURIComponent(DL.id)); DL.got = Date.now(); renderMatch(); }
+        try {
+          const prev = DL.game && DL.game.game;
+          DL.game = await api('/api/v2/dotalive/match/' + encodeURIComponent(DL.id));
+          const g = DL.game.game;
+          // Steam ещё не обновил время — не сбрасываем отсчёт, иначе часы прыгнут назад
+          if (!(prev && prev.id === g.id && prev.time === g.time)) DL.got = Date.now();
+          renderMatch();
+        }
         catch (e) { if (/не найден/i.test(e.message || '')) { DL.view = 'list'; DL.id = null; await refresh2(); } else throw e; }
       } else await refresh2();
     } finally { DL.busy = false; }
@@ -244,16 +255,18 @@
 
   function startPoll() {
     stopPoll();
-    DL.timer = setInterval(() => {
+    const loop = async () => {
       if (sec.classList.contains('hidden')) { stopPoll(); return; }
-      if (!document.hidden) refresh().catch(() => {});
-    }, POLL);
+      if (!document.hidden) { try { await refresh(); } catch (_) { /* следующая попытка по таймеру */ } }
+      if (DL.timer) DL.timer = setTimeout(loop, curPoll());
+    };
+    DL.timer = setTimeout(loop, curPoll());
     DL.tick = setInterval(() => {
       const el = $('dl-clock');
       if (DL.view === 'match' && el && DL.game && !DL.game.ended && DL.game.game.time > 0) el.textContent = clock(curTime(DL.game.game));
     }, 1000);
   }
-  function stopPoll() { clearInterval(DL.timer); clearInterval(DL.tick); DL.timer = DL.tick = 0; }
+  function stopPoll() { clearTimeout(DL.timer); clearInterval(DL.tick); DL.timer = DL.tick = 0; }
 
   const prevLeave = M.leave;
   M.leave = (name) => { if (name !== 'dotalive') stopPoll(); if (name === 'matches') setTimeout(loadBanner, 50); if (prevLeave) prevLeave(name); };
@@ -270,11 +283,13 @@
     body().innerHTML = '<div class="skeleton"></div><div class="skeleton"></div>';
     window.scrollTo({ top: 0 });
     try { await refresh(); } catch (e) { fail(e); }
+    startPoll();
   };
   M.actions['dl-back'] = async () => {
     DL.view = 'list'; DL.id = null; DL.game = null;
     window.scrollTo({ top: 0 });
     try { await refresh(); } catch (e) { fail(e); }
+    startPoll();
   };
   M.actions['dl-bet'] = async (el) => {
     const id = Number(el.dataset.id);

@@ -9,7 +9,8 @@ extras/dotalive.py — 🔴 «Dota 2 Live»: просмотр идущих пр�
      герои и ники игроков. Без K/D/A и предметов.
 
 Нагрузка: никаких фоновых задач и записей в базу. Источник опрашивается только когда кто-то смотрит экран,
-ответ общий для всех и кешируется (Steam — 15 с, OpenDota — 45 с, у неё дневной лимит запросов).
+ответ общий для всех и кешируется (Steam — 5 с, OpenDota — 45 с, у неё дневной лимит запросов; DOTALIVE_STEAM_TTL /
+DOTALIVE_OD_TTL). Матчи ленты читаются из базы раз в минуту. Телефон берёт частоту опроса из ответа сервера (refresh).
 График преимущества копится в памяти по снимкам; завершённая карта ещё 30 минут видна с итоговым счётом.
 Показываются ТОЛЬКО матчи из нашей ленты ставок (sport = «Dota 2»): игра связывается с событием по названиям команд,
 остальные турнирные игры отбрасываются. Если в ленте нет идущих матчей, источник вообще не опрашивается.
@@ -38,8 +39,9 @@ FIXTURE = os.getenv("DOTALIVE_FIXTURE", "").strip()
 STEAM_URL = "https://api.steampowered.com/IDOTA2Match_570/GetLiveLeagueGames/v1/"
 OD_LIVE = "https://api.opendota.com/api/live"
 OD_LEAGUES = "https://api.opendota.com/api/leagues"
-STEAM_TTL = int(os.getenv("DOTALIVE_STEAM_TTL", "15"))
-OD_TTL = int(os.getenv("DOTALIVE_OD_TTL", "45"))
+STEAM_TTL = max(3, int(os.getenv("DOTALIVE_STEAM_TTL", "5")))   # Steam: лимит 100 000 запросов/сутки — 5 с хватает с запасом
+OD_TTL = max(30, int(os.getenv("DOTALIVE_OD_TTL", "45")))       # OpenDota без ключа: ~2 000/сутки — чаще нельзя
+EVENTS_TTL = int(os.getenv("DOTALIVE_EVENTS_TTL", "60"))        # список матчей ленты из базы — не чаще раза в минуту
 KEEP_ENDED = 30 * 60          # сколько держать завершённый матч
 MAX_POINTS = 400              # точек на графике преимущества
 MAX_LIST = 30
@@ -50,6 +52,7 @@ _lock = threading.Lock()
 _state = {"t": 0.0, "games": {}, "order": [], "events": [], "source": None, "error": None}
 _ended = {}                   # match_id → (время исчезновения, последний снимок)
 _hist = {}                    # match_id → [(секунда игры, преимущество Radiant)]
+_events = {"t": 0.0, "rows": []}  # кеш матчей Dota 2 из ленты (запрос в базу раз в EVENTS_TTL)
 _seen = {}                    # event_id → когда по матчу ленты последний раз были live-данные
 _leagues = {"t": 0.0, "map": {}, "busy": False}
 
@@ -240,6 +243,19 @@ def _feed_events():
     return out
 
 
+def _cached_events():
+    """Матчи ленты из базы не чаще раза в EVENTS_TTL секунд (лишние запросы к Turso при опросе раз в 5 с не нужны)."""
+    c = _events
+    if time.time() - c["t"] >= EVENTS_TTL:
+        try:
+            c["rows"] = _feed_events()
+            c["t"] = time.time()
+        except Exception as e:
+            log.warning("dotalive feed: %s", e)
+            c["t"] = time.time() - EVENTS_TTL + 10  # повтор через 10 с, пока — прежний список
+    return c["rows"]
+
+
 def link(game, events):
     """Событие ленты для игры: обе команды совпали; иначе — одна команда совпала точно и других кандидатов с ней нет
     (команда не может играть два матча сразу). Возвращает (событие, порядок_обратный)."""
@@ -283,11 +299,7 @@ def refresh(force=False):
     try:
         if not force and st["t"] and time.time() - st["t"] < ttl:
             return st
-        try:
-            events = _feed_events()
-        except Exception as e:
-            log.warning("dotalive feed: %s", e)
-            events = st.get("events") or []
+        events = _cached_events()
         now = time.time()
         if not events:  # в ленте нет идущих матчей Dota 2 — источник даже не дёргаем
             for mid, g in st["games"].items():
@@ -420,4 +432,5 @@ def _reset_for_tests():
     _ended.clear()
     _hist.clear()
     _seen.clear()
+    _events.update(t=0.0, rows=[])
 
