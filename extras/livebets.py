@@ -18,7 +18,8 @@ from .core import all_, db, money, one, user_lock
 
 log = logging.getLogger("mspbets.livebets")
 
-KINDS = ("dotalive", "cslive")
+LIVE_KINDS = ("dotalive", "cslive")
+KINDS = LIVE_KINDS + ("esm",)   # esm — доп. рынки киберспорта (extras/esmarkets.py): история и выкуп через те же /api/history, /api/cashout
 MARGIN = 0.07          # как у обычного выкупа (extras/betting.CASHOUT_MARGIN)
 STATUS = {"won": "won", "lost": "lost", "refund": "void", "cashed": "cashed", "pending": "pending"}
 TABLE = {"dotalive": "dota_live_bets", "cslive": "cs_live_bets"}
@@ -128,12 +129,17 @@ def item(b):
 
 
 def merge_history(conn, uid, items, limit=50):
-    """Добавить live-ставки к истории (сортировка по времени, всего не больше limit)."""
+    """Добавить live-ставки и доп. рынки киберспорта к истории (сортировка по времени, всего не больше limit)."""
     try:
         extra = [item(b) for b in _rows(conn, uid, limit)]
     except Exception as e:      # live-часть не должна ломать историю
         log.warning("livebets history: %s", e)
         extra = []
+    try:
+        from . import esmarkets
+        extra += [esmarkets.history_item(b) for b in esmarkets.history_rows(conn, uid, limit)]
+    except Exception as e:
+        log.info("livebets esm history: %s", e)
     if not extra:
         return items
     out = list(items) + extra
@@ -155,6 +161,8 @@ def warm(uid):
             cslive.refresh()
     except Exception as e:
         log.info("livebets warm: %s", e)
+    from . import esmarkets
+    esmarkets.warm(uid)
 
 
 # ------------------------------- выкуп -------------------------------
@@ -169,6 +177,11 @@ def _load(conn, uid, kind, bet_id):
 
 def offer(uid, kind, bet_id):
     """GET /api/cashout/offer для live-ставки (кеш эфира освежается, если устарел)."""
+    if kind == "esm":
+        from . import esmarkets
+        with db() as conn:
+            b = esmarkets.load_bet(conn, uid, bet_id)
+        return esmarkets.offer_for(b)
     with db() as conn:
         b = _load(conn, uid, kind, bet_id)
     if b["status"] != "pending":
@@ -187,6 +200,9 @@ def offer(uid, kind, bet_id):
 
 def cashout(uid, kind, bet_id, expected=None):
     """POST /api/cashout для live-ставки: свежая линия → цена → закрыть ставку и выплатить."""
+    if kind == "esm":
+        from . import esmarkets
+        return esmarkets.cashout(uid, bet_id, expected)
     with db() as conn:
         b = _load(conn, uid, kind, bet_id)
     if b["status"] != "pending":

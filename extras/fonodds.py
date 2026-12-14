@@ -125,6 +125,17 @@ def parse_factors(payload):
     return out
 
 
+def parse_params(payload):
+    """eventId → {factor: параметр линии pt} (фора/тотал: «-1.5», «2.5»). Нужно доп. рынкам (extras/esmarkets.py)."""
+    out = {}
+    for c in payload.get("customFactors") or []:
+        if isinstance(c, dict) and "e" in c:
+            for f in c.get("factors") or []:
+                if isinstance(f, dict) and "f" in f and f.get("pt") not in (None, ""):
+                    out.setdefault(c["e"], {})[f["f"]] = str(f["pt"])
+    return out
+
+
 def sport_matches(line, kind):
     """Live/предстоящие матчи дисциплины (dota / cs) из полной линии:
     [{fid, t1, t2, live, tour, children: {номер карты: id}}]."""
@@ -261,7 +272,7 @@ def poll(fid, child=None):
         p, size = _http_get("/events/event", _ev_params(fid), EVENT_TIMEOUT)
         hdr = dict(_last_hdr)
         evs = {e["id"]: e for e in p.get("events") or [] if isinstance(e, dict) and "id" in e}
-        fac, blk = parse_factors(p), parse_blocks(p)
+        fac, blk, prm = parse_factors(p), parse_blocks(p), parse_params(p)
         misc = {m["id"]: m for m in p.get("eventMiscs") or [] if isinstance(m, dict) and "id" in m}
         if child and child not in evs and child not in fac:
             try:
@@ -269,6 +280,7 @@ def poll(fid, child=None):
                 evs.update({e["id"]: e for e in c.get("events") or [] if isinstance(e, dict) and "id" in e})
                 fac.update(parse_factors(c))
                 blk.update(parse_blocks(c))
+                prm.update(parse_params(c))
                 misc.update({m["id"]: m for m in c.get("eventMiscs") or [] if isinstance(m, dict) and "id" in m})
             except Exception as e:
                 log.info("fonodds child %s: %s", child, e)
@@ -287,7 +299,7 @@ def poll(fid, child=None):
         s["hist"].append({"t": round(now, 1), "pv": pv, "bytes": size, "bust": bust, "match": sig[0], "map": sig[1],
                           "age": hdr.get("Age"), "cache": hdr.get("Cache-Control") or hdr.get("X-Cache") or hdr.get("CF-Cache-Status")})
         del s["hist"][:-HIST]
-        s.update(ok_t=time.time(), err=None, events=evs, factors=fac, blocks=blk, miscs=misc)
+        s.update(ok_t=time.time(), err=None, events=evs, factors=fac, blocks=blk, miscs=misc, params=prm)
     except Exception as e:
         s["err"] = f"{type(e).__name__}: {str(e)[:120]}"
         s["hist"].append({"t": round(now, 1), "err": s["err"]})
@@ -331,6 +343,20 @@ def update(feed_events, items, force=False, kind="dota", register=True, idle_ttl
     keep = {m["fid"] for eid, m in _disc["found"].items()}
     for fid in [f for f in _snap if f not in keep]:
         _snap.pop(fid, None)
+
+
+def adopt(eid, m):
+    """Пара «событие ленты ↔ матч Fonbet», найденная прематч-поиском доп. рынков (extras/esmarkets.py): если своей пары
+    ещё нет — берём её, чтобы live-опрос (update/quote) работал и без отдельной загрузки полной линии."""
+    keys = ("fid", "t1", "t2", "kind", "live", "start", "children", "tour", "swap")
+    with _lock:
+        if eid in _disc["found"]:
+            old = _disc["found"][eid]
+            if old["fid"] == m["fid"]:
+                old["children"] = {**m.get("children", {}), **old["children"]}
+            return False
+        _disc["found"][eid] = {k: (dict(m[k]) if k == "children" else m.get(k)) for k in keys if k in m}
+        return True
 
 
 def _score(misc):

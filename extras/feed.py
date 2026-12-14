@@ -32,6 +32,7 @@ import requests
 from fastapi import APIRouter, HTTPException, Request
 
 from . import betting, core, esports_odds
+from . import esmarkets  # хук: прематч-кэфы Fonbet поверх модели (extras/esmarkets.py)
 from .core import all_, auth, db, one
 
 log = logging.getLogger("mspbets.feed")
@@ -299,6 +300,7 @@ def panda_matches(game, label):
         if len(opp) != 2 or not m.get("begin_at"):
             continue
         o1, ox, o2 = esports_odds.match_odds(rating, games, opp[0]["id"], opp[1]["id"], esports_odds.best_of_of(m))
+        o1, ox, o2 = esmarkets.overlay(label, opp[0]["name"], opp[1]["name"], (o1, ox, o2), esports_odds.best_of_of(m), f"ps:{game}:{m['id']}")  # хук esmarkets
         out.append({
             "id": f"ps:{game}:{m['id']}", "home": opp[0]["name"], "away": opp[1]["name"],
             "home_logo": _logo(opp[0]), "away_logo": _logo(opp[1]),
