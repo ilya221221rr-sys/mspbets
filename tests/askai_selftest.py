@@ -69,18 +69,24 @@ c.__enter__()
 core.ctx.bot = None
 U42 = {"X-Telegram-Init-Data": init_data(42, "Игрок")}
 U43 = {"X-Telegram-Init-Data": init_data(43, "Другой")}
-for h in (U42, U43):
+ADM = {"X-Telegram-Init-Data": init_data(1, "Админ")}
+for h in (U42, U43, ADM):
     c.get("/api/v2/me", headers=h)
 
 # ---- подмена ИИ ----
 CALLS = []
-MODE = {"fail": False}
+ARGS = []
+MODE = {"fail": False, "fail_first": 0}
 
 
 def fake_ai(messages, temperature=0.3, max_tokens=1500, reasoning="none", validate=None):
     CALLS.append(messages)
+    ARGS.append({"reasoning": reasoning, "max_tokens": max_tokens})
     if MODE["fail"]:
-        raise support.AIError("down")
+        raise support.AIError("HTTP 429: quota")
+    if MODE["fail_first"]:
+        MODE["fail_first"] -= 1
+        raise support.AIError("empty answer")
     return f"**Ответ** №{len(CALLS)}: по досье всё ясно."
 
 
@@ -308,7 +314,20 @@ print("— ИИ недоступен")
 MODE["fail"] = True
 j = c.post("/api/v2/askai/ask", headers=U42, json={"kind": "bet", "bet_kind": "single", "id": P1, "text": "брать выкуп?"}).json()
 check("ответ по цифрам из досье", j["source"] == "stats" and "Шанс зайти" in j["reply"] and "Выкуп" in j["reply"], j["reply"])
+check("игроку причина ошибки не показывается", "Для админа" not in j["reply"])
+j = c.post("/api/v2/askai/ask", headers=ADM, json={"kind": "match", "id": E1, "text": "кто фаворит?"}).json()
+check("админу — причина ошибки ИИ", j["source"] == "stats" and "Для админа" in j["reply"] and "429" in j["reply"], j["reply"][-200:])
 MODE["fail"] = False
+ARGS.clear(); CALLS.clear()
+c.post("/api/v2/askai/ask", headers=U42, json={"kind": "match", "id": E1, "chip": "form"})
+check("как обычная поддержка: без «размышлений» модели и с запасом токенов",
+      ARGS and all(a["reasoning"] == "none" and a["max_tokens"] >= 2000 for a in ARGS), ARGS)
+ARGS.clear(); CALLS.clear()
+MODE["fail_first"] = 1
+j = c.post("/api/v2/askai/ask", headers=U42, json={"kind": "match", "id": E1, "text": "Кто сильнее по форме?"}).json()
+check("первая попытка не удалась — вторая с урезанным досье, ответ ИИ", j["source"] == "ai" and len(CALLS) == 2, (j["source"], len(CALLS)))
+check("во второй попытке досье короче и без истории", len(CALLS[1][0]["content"]) < len(CALLS[0][0]["content"])
+      and '"recent_form_our_db"' not in CALLS[1][0]["content"] and len(CALLS[1]) == 2)
 j = c.post("/api/v2/askai/ask", headers=U42, json={"kind": "bet", "bet_kind": "single", "id": P1, "chip": "chance"}).json()
 check("после сбоя — снова ИИ (ответ-заглушка не закеширован)", j["source"] == "ai")
 
