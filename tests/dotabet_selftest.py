@@ -364,6 +364,31 @@ check("Leon: код 200, но страница блокировки → не о�
 pm = res.get("Polymarket (поиск)", {})
 check("Polymarket: нет связи → ошибка в отчёте, остальное не сломалось", not pm.get("ok") and "нет связи" in (pm.get("error") or ""), pm)
 check("повторная проверка сразу — 429", c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA).status_code == 429)
+
+import asyncio as _aio
+import threading as _th
+_sent = []
+
+
+class _FakeBot:
+    async def send_document(self, chat_id, document, caption=None):
+        _sent.append((chat_id, document.filename, document.data))
+
+
+_loop = _aio.new_event_loop()
+_th.Thread(target=_loop.run_forever, daemon=True).start()
+_old_bot, _old_loop = core.ctx.bot, core.ctx.loop
+core.ctx.bot, core.ctx.loop = _FakeBot(), _loop
+check("отправка файлом: игроку — 403", c.post("/api/v2/dotalive/admin/oddsprobe/send", headers=H).status_code == 403)
+rs = c.post("/api/v2/dotalive/admin/oddsprobe/send", headers=HA)
+import json as _json
+check("отправка файлом: бот прислал админу JSON-файл с последним результатом", rs.status_code == 200 and len(_sent) == 1 and _sent[0][0] == 1
+      and _sent[0][1].startswith("oddsprobe_") and _sent[0][1].endswith(".json")
+      and _json.loads(_sent[0][2])["region"] == "DE · 3.120.0.1", (rs.text, _sent[:1]))
+core.ctx.bot = None
+check("бот недоступен → 503 с понятным текстом", c.post("/api/v2/dotalive/admin/oddsprobe/send", headers=HA).status_code == 503)
+core.ctx.bot, core.ctx.loop = _old_bot, _old_loop
+_loop.call_soon_threadsafe(_loop.stop)
 c.__exit__(None, None, None)
 
 print(f"\nИтого: {OK} ✓, {FAIL} ✗")

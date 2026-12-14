@@ -124,26 +124,61 @@
 
   // ---------- 🔧 проверка источников кэфов с сервера (только админ, extras/oddsprobe.py) ----------
   const isAdmin = () => !!(M.state && M.state.me && M.state.me.is_admin);
-  const probeBtn = () => (isAdmin() ? `<button type="button" class="btn dl-probe-btn" data-action="dl-probe">🔧 Проверить источники кэфов (видно только админу)</button><div id="dl-probe"></div>` : '');
-  M.actions['dl-probe'] = async (el) => {
-    const box = $('dl-probe'); if (!box) return;
-    el.disabled = true; box.innerHTML = '<div class="skeleton"></div>';
-    try {
-      const r = await api('/api/v2/dotalive/admin/oddsprobe');
-      DL.probe = r;
-      box.innerHTML = `<div class="gcard dl-probe"><div class="dl-sub">Источники кэфов с сервера <small>${esc(r.region || '')}</small></div>
+  // Панель проверки — один постоянный DOM-узел: список матчей перерисовывается каждые 15 с, а проверка идёт до ~20 с,
+  // поэтому узел не пересоздаётся, а переносится в новую разметку (результат, поле копирования и выделение сохраняются).
+  const probeBtn = () => (isAdmin() ? '<div id="dl-probe-slot"></div>' : '');
+  function probeEl() {
+    if (!DL.probeEl) {
+      DL.probeEl = document.createElement('div');
+      DL.probeEl.className = 'dl-probe-wrap';
+      DL.probeEl.innerHTML = '<button type="button" class="btn dl-probe-btn" data-action="dl-probe">🔧 Проверить источники кэфов (видно только админу)</button><div id="dl-probe"></div>';
+    }
+    return DL.probeEl;
+  }
+  function mountProbe() {
+    const slot = $('dl-probe-slot');
+    if (slot) slot.replaceWith(probeEl());
+  }
+  const probeHtml = (r) => `<div class="gcard dl-probe"><div class="dl-sub">Источники кэфов с сервера <small>${esc(r.region || '')}</small></div>
         ${r.results.map((x) => `<div class="dl-pr ${x.ok ? 'ok' : 'bad'}"><b>${x.ok ? '✅' : x.status === 200 ? '⚠️' : '❌'} ${esc(x.name)}</b>
           <small>${x.error ? esc(x.error) : `код ${x.status} · ${x.ms} мс · ${fmt(x.bytes)} байт · «Dota» ×${x.dota}${x.note ? ' · ' + esc(x.note) : ''}`}</small>
           ${x.snippet ? `<pre>${esc(x.snippet.slice(0, 400))}</pre>` : ''}</div>`).join('')}
-        <button type="button" class="btn btn-primary" data-action="dl-probe-copy">📋 Скопировать результат</button>
-        <div class="rtp-note">Отправь скопированный текст в чат разработки — по нему делается разбор кэфов.</div></div>`;
+        <button type="button" class="btn btn-primary" data-action="dl-probe-send">📨 Прислать файлом в Telegram</button>
+        <button type="button" class="btn" data-action="dl-probe-copy">📋 Скопировать текстом</button>
+        <div id="dl-probe-txt"></div>
+        <div class="rtp-note">Бот пришлёт файл в личку — перешли его в чат разработки. По нему делается разбор кэфов.</div></div>`;
+  M.actions['dl-probe'] = async () => {
+    const root = probeEl(), btn = root.querySelector('.dl-probe-btn'), box = root.querySelector('#dl-probe');
+    if (DL.probeBusy) return;
+    DL.probeBusy = true; btn.disabled = true;
+    box.innerHTML = '<div class="gcard dl-probe"><div class="skeleton"></div><small class="dl-probe-hint">Сервер опрашивает сайты — до 20 секунд…</small></div>';
+    try {
+      const r = await api('/api/v2/dotalive/admin/oddsprobe');
+      DL.probe = r;
+      box.innerHTML = probeHtml(r);
     } catch (e) { box.innerHTML = ''; fail(e); }
+    finally { DL.probeBusy = false; btn.disabled = false; }
+  };
+  M.actions['dl-probe-send'] = async (el) => {
+    el.disabled = true;
+    try { await M.post('/api/v2/dotalive/admin/oddsprobe/send', {}); M.ok('Файл отправлен ботом в личку — перешли его в чат разработки'); }
+    catch (e) { fail(e); }
     finally { el.disabled = false; }
   };
+  // Копирование в Telegram WebView часто запрещено (а execCommand молча ничего не делает), поэтому всегда показываем поле
+  // с текстом: если буфер не сработал — выделяешь и копируешь вручную.
   M.actions['dl-probe-copy'] = async () => {
     const txt = JSON.stringify(DL.probe || {}, null, 1);
-    const done = M.U && M.U.copyText ? await M.U.copyText(txt) : false;
-    if (done) M.ok('Скопировано — отправь в чат разработки'); else M.toast('Не удалось скопировать', 'err');
+    const box = probeEl().querySelector('#dl-probe-txt');
+    if (box) {
+      box.innerHTML = '<textarea class="dl-probe-ta" readonly></textarea><small class="dl-probe-hint">Если не скопировалось само: нажми в поле → «Выделить всё» → «Копировать».</small>';
+      const ta = box.querySelector('textarea'); ta.value = txt;
+      ta.focus(); ta.select(); try { ta.setSelectionRange(0, txt.length); } catch (_) {}
+    }
+    let done = false;
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(txt); done = true; } } catch (_) {}
+    if (!done) { try { done = !!document.execCommand('copy'); } catch (_) {} }
+    if (done) M.ok('Скопировано — отправь в чат разработки'); else M.toast('Буфер недоступен — скопируй из поля вручную или пришли файлом', 'err');
   };
 
   const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
@@ -157,6 +192,7 @@
     const d = DL.list; if (!d) return;
     if (!d.games.length) {
       body().innerHTML = `<div class="gcard dl-empty">${d.error ? '📡 Не удалось получить данные о матчах — пробуем ещё раз…' : '🌙 Сейчас нет идущих матчей Dota 2 из ленты ставок.<br>Как только начнётся матч, на который принимались ставки, он появится здесь.'}</div>${footer(d)}${probeBtn()}`;
+      mountProbe();
       return;
     }
     body().innerHTML = d.games.map((g) => {
@@ -172,6 +208,7 @@
           : `<div class="dl-heroes"><span>${(g.radiant.heroes || []).map((h) => heroIcon(h)).join('')}</span>${leadPill(g)}<span>${(g.dire.heroes || []).map((h) => heroIcon(h)).join('')}</span></div>`}
       </${tag}>`;
     }).join('') + footer(d) + probeBtn();
+    mountProbe();
   }
 
   function graph(hist) {
