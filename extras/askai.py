@@ -430,9 +430,9 @@ def match_dossier(eid):
 
 
 # ------------------------------------------------------------------ ставки игрока
-BET_KINDS = ("single", "express", "dotalive", "cslive", "market", "mx")
+BET_KINDS = ("single", "express", "dotalive", "cslive", "market", "mx", "esm")
 KIND_TITLE = {"single": "Ординар", "express": "Экспресс", "dotalive": "Live Dota 2", "cslive": "Live CS2",
-              "market": "Доп. рынок", "mx": "Экспресс+"}
+              "market": "Доп. рынок", "mx": "Экспресс+", "esm": "Киберспорт: доп. рынок"}
 
 
 def bets_list(uid, limit=40):
@@ -530,7 +530,7 @@ def bet_dossier(uid, kind, bid):
     if kind not in BET_KINDS:
         raise HTTPException(400, "Неизвестный тип ставки")
     bid = int(bid)
-    if kind in livebets.KINDS:
+    if kind in livebets.LIVE_KINDS:
         try:
             if kind == "dotalive":
                 from . import dotalive
@@ -570,7 +570,7 @@ def bet_dossier(uid, kind, bid):
                                     "starts_at": ev["starts_at"], "o1": ev["odds_1"], "ox": ev["odds_x"], "o2": ev["odds_2"]})
                 offer = betting.express_offer(amount, raw) if len(raw) == len(rows) else None
             meta["event_ids"] = [e for e, _, _ in rows]
-        elif kind in livebets.KINDS:
+        elif kind in livebets.LIVE_KINDS:
             b = livebets._load(conn, uid, kind, bid)
             xcols = ("best_of", "wins_home", "wins_away", "game_time") if kind == "dotalive" else \
                 ("best_of", "maps_home", "maps_away", "rounds_home", "rounds_away")
@@ -614,6 +614,20 @@ def bet_dossier(uid, kind, bid):
                      "odds_at_bet": round(float(odds), 2), "status": status, "final_score": b["score"],
                      "implied_percent_at_bet": round(100 / float(odds), 1)}]
             meta["event_ids"] = [b["event_id"]]
+        elif kind == "esm":
+            from . import esmarkets
+            b = esmarkets.load_bet(conn, uid, bid)
+            ev = _ev(conn, b["event_id"]) or {"title": f"Матч #{b['event_id']}"}
+            amount, odds, status, created = b["amount"], b["odds"], b["status"], b["created_at"]
+            cashed = b["payout"] if b["status"] == "cashed" else None
+            offer = esmarkets.offer_cached(b)
+            legs = [{"event_id": b["event_id"], "match": ev["title"], "sport": b["sport"], "pick": b["label"],
+                     "market": ("live" if b["phase"] == "live" else "прематч") + f", рынок {b['market']}",
+                     "odds_at_bet": round(float(odds), 2), "status": esmarkets.STATUS.get(status, status),
+                     "implied_percent_at_bet": round(100 / float(odds), 1),
+                     "series_score_at_bet": f"{b['maps_home']}:{b['maps_away']}" if b["phase"] == "live" else None,
+                     "best_of": b["best_of"] or None}]
+            meta["event_ids"] = [b["event_id"]]
         else:  # mx
             from . import mexpress
             rows = mexpress.bet_rows(conn, "id=? AND user_id=?", (bid, uid), 1)
@@ -647,7 +661,7 @@ def bet_dossier(uid, kind, bid):
         eid = meta["event_ids"][0]
         with db() as conn:
             ev = _ev(conn, eid)
-        if ev and (_is_live(ev) or kind in livebets.KINDS):
+        if ev and (_is_live(ev) or kind in livebets.LIVE_KINDS):
             is_dota, is_cs = _esports(ev)
             lv = _dota_live(eid) if is_dota or kind == "dotalive" else _cs_live(eid) if is_cs or kind == "cslive" else None
             if lv:

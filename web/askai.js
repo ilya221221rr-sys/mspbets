@@ -15,7 +15,7 @@
   const { api, post, ok, fail, esc, haptic, fmt } = M;
   const $ = (id) => document.getElementById(id);
   const KEY = 'askai_ctx';
-  const KIND_RU = { single: 'Ординар', express: 'Экспресс', dotalive: 'Live Dota 2', cslive: 'Live CS2', market: 'Доп. рынок', mx: 'Экспресс+' };
+  const KIND_RU = { single: 'Ординар', express: 'Экспресс', dotalive: 'Live Dota 2', cslive: 'Live CS2', market: 'Доп. рынок', mx: 'Экспресс+', esm: 'Киберспорт' };
   const ST_RU = { pending: 'в игре', won: 'выигрыш', lost: 'проигрыш', void: 'возврат', cashed: 'выкуп', refund: 'возврат' };
 
   let ctx = null;          // {kind, bet_kind, id, label, chips}
