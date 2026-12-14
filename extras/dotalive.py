@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 from fastapi import APIRouter, HTTPException, Request
 
-from . import dotabet
+from . import dotabet, fonodds
 from .core import all_, auth, db
 
 log = logging.getLogger("mspbets.dotalive")
@@ -320,7 +320,7 @@ def refresh(force=False):
             st.update(t=now - ttl + 10, error=err, events=events)  # ошибка — повтор через 10 с
             return st
         leagues = _league_names()
-        fresh, order = {}, []
+        fresh, order, linked = {}, [], []
         for g in games:
             if not is_pro(g) or g.pop("_ended", False):
                 continue
@@ -334,14 +334,22 @@ def refresh(force=False):
             _push_hist(g)
             _track_series(ev["id"], g, now)
             dotabet.observe(g, now)
-            try:
-                g["live"] = dotabet.price(g, ev, swap, now)
-            except Exception as e:  # модель не должна ломать просмотр
-                log.warning("dotabet price: %s", e)
-                g["live"] = None
+            linked.append((g, ev, swap))
             _seen[ev["id"]] = now
             fresh[g["id"]] = g
             order.append(g["id"])
+        if linked and dotabet.SOURCE != "model":   # live-линия букмекера для идущих матчей (сеть, вне базы)
+            try:
+                fonodds.update(events, [(ev["id"], (g["radiant"].get("series_wins") or 0) + (g["dire"].get("series_wins") or 0) + 1)
+                                        for g, ev, _ in linked])
+            except Exception as e:
+                log.warning("fonodds update: %s", e)
+        for g, ev, swap in linked:
+            try:
+                g["live"] = dotabet.price(g, ev, swap, now)
+            except Exception as e:  # кэфы не должны ломать просмотр
+                log.warning("dotabet price: %s", e)
+                g["live"] = None
         for mid, g in st["games"].items():  # пропавшие из выдачи — карта завершена
             if mid not in fresh:
                 _ended[mid] = (now, g)

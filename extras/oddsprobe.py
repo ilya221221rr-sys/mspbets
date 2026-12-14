@@ -17,7 +17,7 @@ import time
 import requests
 from fastapi import APIRouter, HTTPException, Request
 
-from . import core
+from . import core, fonodds
 from .core import auth
 
 router = APIRouter(prefix="/api/v2/dotalive/admin")
@@ -27,13 +27,9 @@ UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like
 # (имя, адрес, доп. заголовки) — публичные адреса, которые грузят сами сайты букмекеров в браузере.
 # Круг 1 (14.12.2026, с Render/Франкфурт): старые хосты Fonbet не существуют (DNS), Pinnacle — Cloudflare 403,
 # 1xBet/Melbet — редирект на /block (Германия закрыта), GG.BET — 404, BetBoom — 401 (антибот). Круг 2 — ниже.
+# Круг 2 (14.12.2026): Fonbet (lb51/lb52/54w) — 200, ~7.8 МБ, Dota есть → подключён (extras/fonodds.py); Leon — 500;
+# Polymarket — 200 (запасной вариант). Теперь проверяется вся цепочка Fonbet (fonodds.self_check) + Polymarket.
 SOURCES = [
-    ("Fonbet (lb51 listBase)", "https://line-lb51.bk6bba-resources.com/events/listBase?lang=ru&scopeMarket=1600", {}),
-    ("Fonbet (lb52 listBase)", "https://line-lb52.bk6bba-resources.com/events/listBase?lang=ru&scopeMarket=1600", {}),
-    ("Fonbet (54w ma/list)", "https://line54w.bk6bba-resources.com/ma/events/list?lang=ru&version=0&scopeMarket=1600", {}),
-    ("Leon.ru (live)", "https://leon.ru/api-2/betline/events/inplay?ctag=ru-RU&hideClosed=true&flags=reg,urlv2,mm2,rrc,nodup", {}),
-    ("Leon.bet (live)", "https://leon.bet/api-2/betline/events/inplay?ctag=en-US&hideClosed=true&flags=reg,urlv2,mm2,rrc,nodup", {}),
-    ("Polymarket (поиск)", "https://gamma-api.polymarket.com/public-search?q=dota%202&events_status=active&limit_per_type=20", {}),
     ("Polymarket (тег dota-2)", "https://gamma-api.polymarket.com/events?tag_slug=dota-2&active=true&closed=false&limit=50", {}),
 ]
 GEO = [("https://polymarket.com/api/geoblock", "country"), ("https://api.country.is/", "country")]
@@ -149,11 +145,13 @@ def run_probe():
     def work(i, s):
         out[i] = probe_one(*s)
     th = [threading.Thread(target=work, args=(i, s), daemon=True) for i, s in enumerate(srcs)]
+    fon = {}
+    th.append(threading.Thread(target=lambda: fon.update(r=fonodds.self_check()), daemon=True))
     for t in th:
         t.start()
     for t in th:
-        t.join(TIMEOUT + 5)
-    return [r for r in out if r]
+        t.join(fonodds.LINE_TIMEOUT + fonodds.EVENT_TIMEOUT * 2 + 2)
+    return ([fon["r"]] if fon.get("r") else []) + [r for r in out if r]
 
 
 @router.get("/oddsprobe")
@@ -174,7 +172,7 @@ def oddsprobe(request: Request):
         gt.join(8)
     finally:
         _busy.release()
-    out = {"results": res, "region": os.getenv("RENDER_REGION") or geo.get("v"), "at": core.now_iso()}
+    out = {"results": res, "region": os.getenv("RENDER_REGION") or geo.get("v"), "at": core.now_iso(), "fonbet_live": fonodds.status()}
     _last["result"] = out
     return out
 

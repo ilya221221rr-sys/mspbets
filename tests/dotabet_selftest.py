@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); os.chdir(ROOT)
 DB = os.path.join(tempfile.mkdtemp(), "db.db")
 os.environ.update(BOT_TOKEN="123456:TESTTOKEN", TURSO_DATABASE_URL="x", TURSO_AUTH_TOKEN="y", ADMIN_IDS="1", FEED_ENABLED="0", PLUS_BG="0",
-                  DOTABET_DELAY="1")
+                  DOTABET_DELAY="1", DOTABET_SOURCE="model")   # модель; кэфы Fonbet — отдельный раздел ниже
 import libsql
 _real = libsql.connect
 libsql.connect = lambda *a, **k: _real(DB)
@@ -316,6 +316,145 @@ check("OpenDota ещё не знает — ставка ждёт", sql("select s
 check("OpenDota спрашиваем не чаще раза в 3 минуты на карту", B.settle() == 0 and calls.count("7000000004") == 1, calls)
 check("журнал сходится: выигрыши и возвраты записаны", kind_sum(UID, "win") == core.pay(2_000_000, o_map) + core.pay(1_000_000, r5["odds"]) + 400_000 and kind_sum(UID, "refund") == 100_000)
 
+print("\n== 📡 Кэфы с линии Fonbet (extras/fonodds.py)")
+from extras import fonodds as FO
+FL = {"t1": 2.4, "t2": 1.55, "m1": 1.8, "m2": 1.95, "blocks": [], "score": (0, 1), "drop": False, "fail": False, "calls": []}
+ROOT = {"id": 500, "level": 1, "sportId": 144795, "team1": "Team Spirit", "team2": "Gaimin Gladiators", "place": "live"}
+
+
+def _fon_get(path, params, timeout):
+    FL["calls"].append((path, params.get("eventId")))
+    if FL["fail"]:
+        raise _rq.ConnectionError("линия не отвечает")
+    if path == "/events/listBase":
+        time.sleep(0.3)
+        return {"sports": [{"id": 144795, "name": "Dota 2. DreamLeague"}, {"id": 7, "name": "Counter-Strike. IEM"}],
+                "events": [ROOT, {"id": 501, "parentId": 500, "level": 2, "sportId": 144795, "name": "1-я карта"},
+                           {"id": 502, "parentId": 500, "level": 2, "sportId": 144795, "name": "2-я карта"},
+                           {"id": 503, "parentId": 500, "level": 2, "sportId": 144795, "name": "Показатели 2-я карта"},
+                           {"id": 600, "level": 1, "sportId": 7, "team1": "Team Spirit", "team2": "Gaimin Gladiators"}],
+                "customFactors": []}, 5000
+    if path == "/events/event" and params["eventId"] == 500:
+        m1 = 1.3 if FL["drop"] else FL["m1"]
+        fac = [{"e": 502, "factors": [{"f": 921, "v": m1}, {"f": 923, "v": FL["m2"]}]}]
+        if FL["t1"]:
+            fac.append({"e": 500, "factors": [{"f": 921, "v": FL["t1"]}, {"f": 923, "v": FL["t2"]}, {"f": 3262, "v": 1.3}]})
+        return {"fromVersion": 0, "events": [ROOT, {"id": 502, "parentId": 500, "level": 2, "name": "2-я карта"}],
+                "customFactors": fac, "eventBlocks": FL["blocks"],
+                "eventMiscs": [{"id": 500, "score1": FL["score"][0], "score2": FL["score"][1]}]}, 900
+    raise _rq.HTTPError("404")
+
+
+_orig_http = FO._http_get
+FO._http_get = _fon_get
+line = _fon_get("/events/listBase", {}, 1)[0]; FL["calls"].clear()
+ms = FO.dota_matches(line)
+check("линия: только Dota (CS с теми же командами отброшен), карты 1 и 2 (без «Показатели»)", len(ms) == 1 and ms[0]["fid"] == 500
+      and ms[0]["children"] == {1: 501, 2: 502}, ms)
+mt, sw = FO.pair({"home": "Gaimin Gladiators", "away": "Spirit"}, ms)
+check("пара с лентой по обеим командам: team1 Fonbet = гость ленты", mt and mt["fid"] == 500 and sw is True)
+check("блокировки: partial — отдельные факторы, иначе всё событие", FO.parse_blocks({"eventBlocks": [
+    {"eventId": 1, "state": "partial", "factors": [921]}, {"eventId": 2, "state": "blocked"}]}) == {1: {921}, 2: None})
+
+B.SOURCE = "fonbet"
+FO.POLL_TTL = 0
+B._reset_for_tests(); FO._reset_for_tests()
+json.dump(steam, open(tmp, "w"))
+with core.db() as conn:
+    E2 = conn.execute("INSERT INTO events (sport, title, starts_at, status, odds_1, odds_x, odds_2, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                      ("Dota 2", "Gaimin Gladiators — Team Spirit", iso(now - timedelta(minutes=30)), "closed", 1.7, None, 2.1, core.now_iso())).lastrowid
+    E3 = conn.execute("INSERT INTO events (sport, title, starts_at, status, odds_1, odds_x, odds_2, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                      ("Dota 2", "OG — Tundra", iso(now - timedelta(minutes=20)), "closed", 1.9, None, 1.9, core.now_iso())).lastrowid
+DLV._reset_for_tests()
+
+
+def live_now():
+    DLV._state["t"] -= 100
+    return c.get("/api/v2/dotalive/match/8123456789", headers=H).json()["game"]["live"]
+
+
+L0 = live_now()
+check("первый запрос: полная линия качается в фоне, рынки закрыты «Ищем этот матч…»", L0["source"] == "fonbet" and not L0["open"]
+      and "Ищем" in L0["reason"], L0)
+for _ in range(60):
+    if not FO._disc["busy"] and FO._disc["found"]:
+        break
+    time.sleep(0.05)
+check("линия скачана один раз, пара найдена: событие ленты ↔ матч Fonbet 500", FL["calls"].count(("/events/listBase", None)) == 1
+      and FO._disc["found"].get(E2, {}).get("fid") == 500, FO.status())
+check("матча нет в линии букмекера → «absent»", FO.quote(E3, 1)["status"] == "absent")
+L1 = live_now()
+mk = {m["key"]: m for m in L1["markets"]}
+
+
+def fair(a, b):
+    return (1 / a) / (1 / a + 1 / b)
+
+
+exp_map = (B.qodds(fair(1.8, 1.95)), B.qodds(1 - fair(1.8, 1.95)))
+exp_match = (B.qodds(fair(2.4, 1.55)), B.qodds(1 - fair(2.4, 1.55)))
+check("оба рынка открыты по кэфам Fonbet: карта 2 (П1/П2 события «2-я карта») и матч", L1["open"] and mk["map"]["open"] and mk["match"]["open"]
+      and (mk["map"]["odds"]["r"], mk["map"]["odds"]["d"]) == exp_map and (mk["match"]["odds"]["r"], mk["match"]["odds"]["d"]) == exp_match,
+      (L1, exp_map, exp_match))
+check("Spirit (Radiant) = team1 Fonbet: на матч 2.40 у букмекера → у нас ниже из-за нашей маржи", mk["match"]["odds"]["r"] < 2.4
+      and mk["match"]["odds"]["d"] < 1.55 and 1 / mk["match"]["odds"]["r"] + 1 / mk["match"]["odds"]["d"] > 1.07)
+check("снимок матча запрашивается лёгким /events/event (не полной линией)", ("/events/event", 500) in FL["calls"]
+      and FL["calls"].count(("/events/listBase", None)) == 1)
+FL["blocks"] = [{"eventId": 502, "state": "partial", "factors": [921, 923]}]
+L2 = live_now(); mk = {m["key"]: m for m in L2["markets"]}
+check("букмекер приостановил карту → карта закрыта «Приостановлено у букмекера», матч открыт", not mk["map"]["open"]
+      and "Приостановлено" in mk["map"]["reason"] and mk["match"]["open"], L2)
+FL["blocks"] = [{"eventId": 500, "state": "blocked"}]
+mk = {m["key"]: m for m in live_now()["markets"]}
+check("заблокирован весь матч → рынок матча закрыт", not mk["match"]["open"] and "Приостановлено" in mk["match"]["reason"])
+FL["blocks"] = []; FL["t1"] = None
+mk = {m["key"]: m for m in live_now()["markets"]}
+check("букмекер снял П1/П2 на матч → «Букмекер снял рынок»", not mk["match"]["open"] and mk["match"]["reason"] == "Букмекер снял рынок")
+FL["t1"] = 2.4; FL["score"] = (1, 1)
+mk = {m["key"]: m for m in live_now()["markets"]}
+check("у букмекера уже карта 3, а Steam показывает карту 2 → «Трансляция отстаёт», рынок карты закрыт", not mk["map"]["open"]
+      and "Трансляция отстаёт" in mk["map"]["reason"] and "карта 3" in mk["map"]["reason"] and mk["match"]["open"], mk)
+FL["score"] = (0, 1)
+
+# ставка: кэф упал у букмекера за 5 с задержки → при подтверждении линия запрашивается заново
+mk = {m["key"]: m for m in live_now()["markets"]}
+o_f = mk["map"]["odds"]["r"]
+r = c.post("/api/v2/dotalive/bet/start", headers=H, json={"mid": "8123456789", "market": "map", "pick": "r", "odds": o_f, "amount": 500_000}).json()
+FL["drop"] = True
+n_ev = FL["calls"].count(("/events/event", 500))
+time.sleep(1.05)
+bet0 = kind_sum(UID, "bet")
+r7 = c.post("/api/v2/dotalive/bet/confirm", headers=H, json={"token": r["token"]}).json()
+check("кэф Fonbet упал за задержку → перед приёмом свежий снимок линии и «Кэф изменился», деньги не списаны",
+      not r7["ok"] and r7["changed"] and r7["odds"] == B.qodds(fair(1.3, 1.95)) and FL["calls"].count(("/events/event", 500)) > n_ev
+      and kind_sum(UID, "bet") == bet0, r7)
+r = c.post("/api/v2/dotalive/bet/start", headers=H, json={"mid": "8123456789", "market": "map", "pick": "r", "odds": r7["odds"], "amount": 500_000}).json()
+time.sleep(1.05)
+r8 = c.post("/api/v2/dotalive/bet/confirm", headers=H, json={"token": r["token"]}).json()
+check("по новому кэфу — принято, в базе карта 2 и кэф букмекера с нашей маржой", r8["ok"] and r8["odds"] == r7["odds"]
+      and kind_sum(UID, "bet") == bet0 - 500_000
+      and tuple(sql("select map_no, odds from dota_live_bets where id=?", (r8["id"],), fetch=True)[0]) == (2, r7["odds"]), r8)
+FL["drop"] = False
+
+FL["fail"] = True; FO.STALE_S = 0.4
+time.sleep(0.5)
+L3 = live_now()
+check("линия не отвечает дольше FONBET_STALE → все рынки закрыты «Нет связи с линией букмекера»", not L3["open"]
+      and "Нет связи" in L3["reason"] and all(not m["open"] for m in L3["markets"]), L3)
+rs = c.post("/api/v2/dotalive/bet/start", headers=H, json={"mid": "8123456789", "market": "match", "pick": "r", "odds": 1.5, "amount": 1000})
+check("без свежей линии ставка не принимается (409)", rs.status_code == 409, rs.text)
+FL["fail"] = False; FO.STALE_S = 20
+B.SOURCE = "auto"; FO._reset_for_tests()
+FO._disc.update(tried={E2}, t=time.time())   # «линия скачана, пары нет»
+L4 = live_now()
+check("DOTABET_SOURCE=auto: без линии Fonbet — своя модель по Steam", L4["source"] == "model", L4.get("source"))
+B.SOURCE = "model"
+st_ = FO.status()
+check("статус для админа: адреса линии, пары, снимки", st_["hosts"] and "paired" in st_ and "snapshots" in st_, st_)
+sql("update events set status='settled', result='2' where id in (?, ?)", (E2, E3))
+FO._http_get = _orig_http
+FO._reset_for_tests()
+
 print("\n== 🔧 Проверка источников кэфов (только админ)")
 from extras import oddsprobe as OP
 import requests as _rq
@@ -330,9 +469,13 @@ class _R:
         import json as _j
         return _j.loads(self.text)
 
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise _rq.HTTPError(str(self.status_code))
+
 
 FON = ('{"sports":[{"id":1,"name":"Киберспорт"},{"id":77,"name":"Dota 2. PGL"}],'
-       '"events":[{"id":5,"sportId":77,"team1":"Team Spirit","team2":"Gaimin Gladiators"}],'
+       '"events":[{"id":5,"level":1,"place":"live","sportId":77,"team1":"Team Spirit","team2":"Gaimin Gladiators"}],'
        '"customFactors":[{"e":5,"factors":[{"f":921,"v":1.65},{"f":923,"v":2.2}]}]}')
 
 
@@ -352,16 +495,13 @@ c.get("/api/me", headers=HA)
 check("обычному игроку — 403", c.get("/api/v2/dotalive/admin/oddsprobe", headers=H).status_code == 403)
 rp = c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA)
 res = {x["name"]: x for x in rp.json().get("results", [])}
-check("админу — результаты по всем источникам", rp.status_code == 200 and len(res) == len(OP.SOURCES), rp.text[:300])
+check("админу — результаты: цепочка Fonbet + все источники", rp.status_code == 200 and len(res) == len(OP.SOURCES) + 1, rp.text[:300])
 check("страна и IP сервера, как их видят сайты", rp.json().get("region") == "DE · 3.120.0.1", rp.json().get("region"))
-fb = res.get("Fonbet (lb51 listBase)", {})
-check("Fonbet: ответил, «Dota» найдено, кусок ответа вокруг Dota", fb.get("ok") and fb["dota"] == 1 and "Dota 2. PGL" in fb["snippet"], fb)
-check("Fonbet: скелет JSON (ключи, длины списков)", "customFactors" in fb.get("shape", "") and "len=2" in fb.get("shape", ""), fb.get("shape"))
-check("Fonbet: событие Dota-турнира целиком вместе с его кэфами", len(fb.get("dota_items", [])) == 1 and "Team Spirit" in fb["dota_items"][0]
-      and '"v": 1.65' in fb["dota_items"][0], fb.get("dota_items"))
-ln = res.get("Leon.ru (live)", {})
-check("Leon: код 200, но страница блокировки → не ок, с пометкой", not ln.get("ok") and ln.get("note"), ln)
-pm = res.get("Polymarket (поиск)", {})
+fb = res.get("Fonbet: линия → матч Dota → кэфы", {})
+check("Fonbet: линия → live-матч Dota → снимок матча → кэфы П1/П2", fb.get("ok") and fb["dota"] == 1 and '"match_odds": [1.65, 2.2, false]' in fb["snippet"]
+      and "Team Spirit — Gaimin Gladiators" in fb["snippet"], fb)
+check("в отчёте — состояние live-линии (адреса, пары, снимки)", "hosts" in rp.json().get("fonbet_live", {}), rp.json().get("fonbet_live"))
+pm = res.get("Polymarket (тег dota-2)", {})
 check("Polymarket: нет связи → ошибка в отчёте, остальное не сломалось", not pm.get("ok") and "нет связи" in (pm.get("error") or ""), pm)
 check("повторная проверка сразу — 429", c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA).status_code == 429)
 
