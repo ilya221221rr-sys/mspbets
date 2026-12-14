@@ -322,16 +322,27 @@ import requests as _rq
 
 
 class _R:
-    def __init__(self, url, code, text):
+    def __init__(self, url, code, text, ctype="application/json"):
         self.status_code, self.text, self.content, self.url = code, text, text.encode(), url
-        self.headers = {"content-type": "application/json"}
+        self.headers = {"content-type": ctype}
+
+    def json(self):
+        import json as _j
+        return _j.loads(self.text)
+
+
+FON = ('{"sports":[{"id":1,"name":"Киберспорт"},{"id":77,"name":"Dota 2. PGL"}],'
+       '"events":[{"id":5,"sportId":77,"team1":"Team Spirit","team2":"Gaimin Gladiators"}],'
+       '"customFactors":[{"e":5,"factors":[{"f":921,"v":1.65},{"f":923,"v":2.2}]}]}')
 
 
 def _fake_get(url, **k):
-    if "bkfon" in url:
-        return _R(url, 200, '{"sports":[{"id":1,"name":"Киберспорт"},{"id":77,"name":"Dota 2. PGL"}],"events":[]}')
-    if "1xbet" in url:
-        return _R(url, 200, "<h1>Access denied!</h1> Make sure that your country is not included")
+    if "geoblock" in url:
+        return _R(url, 200, '{"blocked":false,"ip":"3.120.0.1","country":"DE"}')
+    if "lb51" in url:
+        return _R(url, 200, FON)
+    if "leon.ru" in url:
+        return _R(url, 200, "<h1>Access denied</h1>", "text/html")
     raise _rq.ConnectionError("нет связи")
 
 
@@ -342,12 +353,16 @@ check("обычному игроку — 403", c.get("/api/v2/dotalive/admin/odd
 rp = c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA)
 res = {x["name"]: x for x in rp.json().get("results", [])}
 check("админу — результаты по всем источникам", rp.status_code == 200 and len(res) == len(OP.SOURCES), rp.text[:300])
-fb = res.get("Fonbet (line01)", {})
+check("страна и IP сервера, как их видят сайты", rp.json().get("region") == "DE · 3.120.0.1", rp.json().get("region"))
+fb = res.get("Fonbet (lb51 listBase)", {})
 check("Fonbet: ответил, «Dota» найдено, кусок ответа вокруг Dota", fb.get("ok") and fb["dota"] == 1 and "Dota 2. PGL" in fb["snippet"], fb)
-xb = res.get("1xBet (live)", {})
-check("1xBet: код 200, но страница блокировки → не ок, с пометкой", not xb.get("ok") and xb.get("note"), xb)
-pn = res.get("Pinnacle", {})
-check("Pinnacle: нет связи → ошибка в отчёте, остальное не сломалось", not pn.get("ok") and "нет связи" in (pn.get("error") or ""), pn)
+check("Fonbet: скелет JSON (ключи, длины списков)", "customFactors" in fb.get("shape", "") and "len=2" in fb.get("shape", ""), fb.get("shape"))
+check("Fonbet: событие Dota-турнира целиком вместе с его кэфами", len(fb.get("dota_items", [])) == 1 and "Team Spirit" in fb["dota_items"][0]
+      and '"v": 1.65' in fb["dota_items"][0], fb.get("dota_items"))
+ln = res.get("Leon.ru (live)", {})
+check("Leon: код 200, но страница блокировки → не ок, с пометкой", not ln.get("ok") and ln.get("note"), ln)
+pm = res.get("Polymarket (поиск)", {})
+check("Polymarket: нет связи → ошибка в отчёте, остальное не сломалось", not pm.get("ok") and "нет связи" in (pm.get("error") or ""), pm)
 check("повторная проверка сразу — 429", c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA).status_code == 429)
 c.__exit__(None, None, None)
 
