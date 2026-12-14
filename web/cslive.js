@@ -31,50 +31,76 @@
   const plural = (n) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? 'матч' : a >= 2 && a <= 4 && (b < 12 || b > 14) ? 'матча' : 'матчей'; };
   const game = (eid) => CS.games.find((g) => g.event_id === eid) || null;
 
+  // компактная карточка: лига и раунды — строкой сверху, команды со счётом по картам — одной строкой,
+  // рынки — две строки «Карта N / Матч» с кнопками П1 / П2 (колонки — под хозяином и гостем)
+  const short = (m, g) => (m.key === 'map' ? `Карта ${g.map_no}` : 'Матч');
   function card(g) {
     const r = g.rounds;
-    const score = `<div class="csl-score"><b>${g.maps[0]}</b><i>:</i><b>${g.maps[1]}</b></div>
-      <div class="csl-sub">по картам${r ? ` · ${ord(g.map_no)} <b>${r[0]}:${r[1]}</b>` : ` · ${ord(g.map_no)}`}</div>`;
     const flashes = {};
     const mk = g.markets.map((m) => {
-      if (!m.open || !m.odds) return `<div class="csl-mk"><div class="csl-mk-t">${esc(m.title)}</div><div class="csl-closed">🔒 ${esc(m.reason || 'Закрыт')}</div></div>`;
+      const lab = `<span class="csl-mk-t" title="${esc(m.title)}">${esc(short(m, g))}</span>`;
+      if (!m.open || !m.odds) return `<div class="csl-mk">${lab}<div class="csl-closed" title="${esc(m.title)}">🔒 ${esc(m.reason || 'Закрыт')}</div></div>`;
       const btn = (k) => {
         const id = `${g.event_id}:${m.key}:${k}`, o = m.odds[k], was = CS.odds[id];
         const dir = was && o !== was ? (o > was ? 'up' : 'down') : '';
         flashes[id] = o;
         const sel = CS.slip && CS.slip.eid === g.event_id && CS.slip.market === m.key && CS.slip.pick === k;
-        return `<button type="button" class="csl-odd ${dir}${sel ? ' sel' : ''}" data-action="csl-pick" data-e="${g.event_id}" data-m="${m.key}" data-p="${k}">
-          <span>${esc(g[k].name)}</span><b>${o.toFixed(2)}${dir === 'up' ? ' ▲' : dir === 'down' ? ' ▼' : ''}</b></button>`;
+        return `<button type="button" class="csl-odd ${dir}${sel ? ' sel' : ''}" data-action="csl-pick" data-e="${g.event_id}" data-m="${m.key}" data-p="${k}"
+          aria-label="${esc(m.title)}: ${esc(g[k].name)} ${o.toFixed(2)}"><span>${k === 'home' ? 'П1' : 'П2'}</span><b>${o.toFixed(2)}${dir === 'up' ? '▲' : dir === 'down' ? '▼' : ''}</b></button>`;
       };
-      return `<div class="csl-mk"><div class="csl-mk-t">${esc(m.title)}</div><div class="csl-mk-row">${btn('home')}${btn('away')}</div></div>`;
+      return `<div class="csl-mk">${lab}${btn('home')}${btn('away')}</div>`;
     }).join('');
     Object.assign(CS.odds, flashes);
-    const my = (CS.my[g.event_id] || []).slice(0, 3).map((b) => `<div class="csl-my-row ${b.status}"><span>${esc(b.label)}</span><span>${fmt(b.amount)} × ${Number(b.odds).toFixed(2)}</span><b>${
+    const mine = CS.my[g.event_id] || [];
+    const my = mine.slice(0, 2).map((b) => `<div class="csl-my-row ${b.status}"><span>${esc(b.label)}</span><span>${fmt(b.amount)} × ${Number(b.odds).toFixed(2)}</span><b>${
       { pending: '⏳', won: '✅', lost: '❌', refund: '↩️', cashed: '💸' }[b.status] || ''}</b></div>`).join('');
     return `<article class="csl-card" data-e="${g.event_id}">
-      <div class="csl-head"><span class="csl-dot"></span><b>LIVE</b><span class="csl-lg">${esc(g.league || 'CS2')}${g.best_of ? ' · BO' + g.best_of : ''}</span></div>
+      <div class="csl-head"><span class="csl-lg">${esc(g.league || 'CS2')}${g.best_of ? ' · BO' + g.best_of : ''}</span>
+        <span class="csl-sub">${ord(g.map_no)}${r ? ` <b>${r[0]}:${r[1]}</b>` : ''}</span></div>
       <div class="csl-teams">
         <div class="csl-team">${logo(g.home)}<span>${esc(g.home.name)}</span></div>
-        <div class="csl-mid">${score}</div>
-        <div class="csl-team">${logo(g.away)}<span>${esc(g.away.name)}</span></div>
+        <div class="csl-score" title="Счёт по картам"><b>${g.maps[0]}</b><i>:</i><b>${g.maps[1]}</b></div>
+        <div class="csl-team r"><span>${esc(g.away.name)}</span>${logo(g.away)}</div>
       </div>
       <div class="csl-mks">${mk}</div>
       <div class="csl-slot"></div>
-      ${my ? `<div class="csl-my"><div class="csl-my-h">Мои live-ставки</div>${my}</div>` : ''}
+      ${my ? `<div class="csl-my"><div class="csl-my-h">Мои live-ставки${mine.length > 2 ? ` · ещё ${mine.length - 2} в «Истории»` : ''}</div>${my}</div>` : ''}
     </article>`;
   }
 
+  const SHOW = 2;   // сколько матчей видно сразу — остальные по кнопке «Ещё»
+  const LS = 'csl_collapsed';
+  CS.collapsed = (() => { try { return localStorage.getItem(LS) === '1'; } catch (_) { return false; } })();
+  CS.more = false;
   function render() {
     if (!CS.games.length) { box.classList.add('hidden'); box.innerHTML = ''; slipEl.remove(); return; }
     const focused = document.activeElement && document.activeElement.id === 'csl-amt';
     slipEl.remove();
-    box.innerHTML = `<div class="csl-top"><span class="csl-dot"></span><b>LIVE · CS2</b><small>${CS.games.length} ${plural(CS.games.length)} из ленты · счёт и кэфы раз в 5 с</small></div>
-      ${CS.games.map(card).join('')}
-      <div class="csl-note">Кэфы — live-линия букмекера с нашей маржой. Ставка принимается через 5 с по свежим кэфам: если кэф упадёт — попросим подтвердить. Выкуп и карточка ставки — в «Истории».</div>`;
+    const n = CS.games.length, g0 = CS.games[0];
+    // купон открыт у матча за пределами первых SHOW — показываем все
+    const slipIdx = CS.slip ? CS.games.findIndex((g) => g.event_id === CS.slip.eid) : -1;
+    const all = CS.more || slipIdx >= SHOW;
+    const list = CS.collapsed ? [] : all ? CS.games : CS.games.slice(0, SHOW);
+    const peek = CS.collapsed ? `<span class="csl-peek">${esc(g0.home.name)} <b>${g0.maps[0]}:${g0.maps[1]}</b> ${esc(g0.away.name)}</span>` : '';
+    box.classList.toggle('collapsed', CS.collapsed);
+    box.innerHTML = `<button type="button" class="csl-top" data-action="csl-fold" aria-expanded="${!CS.collapsed}">
+        <span class="csl-dot"></span><span class="csl-ttl"><b>LIVE · CS2</b><small>${n} ${plural(n)} из ленты · обновление раз в 5 с</small></span>
+        ${peek}<span class="csl-chev">${CS.collapsed ? '▾' : '▴'}</span></button>
+      ${list.map(card).join('')}
+      ${!CS.collapsed && n > SHOW ? `<button type="button" class="csl-more" data-action="csl-more">${all ? 'Свернуть' : `Ещё ${n - SHOW} ${plural(n - SHOW)}`}</button>` : ''}`;
     box.classList.remove('hidden');
     renderSlip();
     if (focused) { const i = $('csl-amt'); if (i) i.focus(); }
   }
+  M.actions['csl-fold'] = () => {
+    if (CS.slip && CS.slip.wait) return;
+    haptic('light');
+    CS.collapsed = !CS.collapsed;
+    if (CS.collapsed) CS.slip = null;
+    try { localStorage.setItem(LS, CS.collapsed ? '1' : '0'); } catch (_) { /* приватный режим */ }
+    render();
+  };
+  M.actions['csl-more'] = () => { haptic('light'); CS.more = !CS.more; render(); };
 
   function curMarket() {
     const s = CS.slip, g = s && game(s.eid);
@@ -96,6 +122,7 @@
       <div class="amount-row"><input id="csl-amt" class="input" type="number" inputmode="numeric" min="${g.min}" max="${g.max}" value="${esc(amt)}"></div>
       <div class="csl-chips">${[100000, 1000000, 5000000].map((v) => `<button type="button" class="chip" data-action="csl-amt" data-v="${v}">${v >= 1e6 ? v / 1e6 + 'M' : v / 1e3 + 'K'}</button>`).join('')}<button type="button" class="chip" data-action="csl-amt" data-v="max">MAX</button></div>
       <div class="csl-pay" id="csl-pay"></div>
+      <div class="csl-note">Приём через ${g.delay || 5} с по свежему кэфу · выкуп — в «Истории»</div>
       ${s.wait ? `<div class="csl-wait">⏳ Принимаем ставку… <b id="csl-wait">${Math.max(1, Math.ceil((s.waitUntil - Date.now()) / 1000))}</b></div>`
         : `<button type="button" class="btn btn-primary csl-place" data-action="csl-place" ${reason ? 'disabled' : ''}>${reason ? esc(reason) : 'Поставить'}</button>`}`;
     slot.appendChild(slipEl);
@@ -188,5 +215,5 @@
   const prevLeave = M.leave;
   M.leave = (name) => { if (name === 'matches') setTimeout(() => { if (visible()) load(); }, 60); if (prevLeave) prevLeave(name); };
   load(); loop();
-  M.cslive = { load, state: CS };
+  M.cslive = { load, render, state: CS };
 })();

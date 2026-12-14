@@ -76,12 +76,35 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const card = cards[0];
   check('команды и лига: FaZe Clan, Natus Vincere, IEM Katowice · BO3', /FaZe Clan/.test(card.textContent) && /Natus Vincere/.test(card.textContent) && /IEM Katowice · BO3/.test(card.textContent));
   check('счёт по картам 0:1 и раунды «2-я карта 7:9»', card.querySelector('.csl-score').textContent.replace(/\s/g, '') === '0:1'
-    && /по картам\s*·\s*2-я карта\s*7:9/.test(card.querySelector('.csl-sub').textContent), card.querySelector('.csl-sub').textContent);
+    && /2-я карта\s*7:9/.test(card.querySelector('.csl-sub').textContent), card.querySelector('.csl-sub').textContent);
+  check('компактно: команды и счёт одной строкой, логотипы мелкие, без длинной сноски под блоком', card.querySelectorAll('.csl-teams > *').length === 3
+    && !box.querySelector(':scope > .csl-note') && /width:\s*22px/.test(require('fs').readFileSync('web/cslive.css', 'utf8')));
   const odds = $$('#cs-live .csl-odd');
-  check('рынки: «Победа на карте 2» и «Победа в матче (BO3), live», по 2 кэфа', odds.length === 4 && /Победа на карте 2/.test(card.textContent) && /Победа в матче \(BO3\), live/.test(card.textContent));
+  const mkt = $$('#cs-live .csl-mk-t');
+  check('рынки строками «Карта 2» / «Матч» (полные названия в подсказке), по 2 кэфа П1/П2', odds.length === 4 && mkt.map((x) => x.textContent).join('|') === 'Карта 2|Матч'
+    && mkt[0].title === 'Победа на карте 2' && mkt[1].title === 'Победа в матче (BO3), live' && odds[0].textContent.startsWith('П1') && odds[1].textContent.startsWith('П2'),
+    mkt.map((x) => x.textContent + '/' + x.title).join('|'));
+
+  console.log('\n== Свернуть / ещё матчи');
+  box.querySelector('.csl-top').click(); await sleep(100);
+  check('нажатие на шапку сворачивает блок в одну строку со счётом первого матча', !box.querySelector('.csl-card') && box.classList.contains('collapsed')
+    && /FaZe Clan\s*0:1\s*Natus Vincere/.test(box.querySelector('.csl-peek').textContent) && w.localStorage.getItem('csl_collapsed') === '1');
+  await M.cslive.load(); await sleep(100);
+  check('после обновления остаётся свёрнутым', !box.querySelector('.csl-card'));
+  box.querySelector('.csl-top').click(); await sleep(100);
+  check('повторное нажатие разворачивает', $$('#cs-live .csl-card').length === 1 && w.localStorage.getItem('csl_collapsed') === '0');
+  const g1 = M.cslive.state.games[0];
+  M.cslive.state.games = [g1, { ...g1, event_id: 999001 }, { ...g1, event_id: 999002 }, { ...g1, event_id: 999003 }];
+  M.cslive.render();
+  const more = box.querySelector('.csl-more');
+  check('4 матча: видно 2 и кнопка «Ещё 2 матча»', $$('#cs-live .csl-card').length === 2 && more && /Ещё 2 матча/.test(more.textContent), more && more.textContent);
+  more.click(); await sleep(50);
+  check('«Ещё» показывает все, потом «Свернуть»', $$('#cs-live .csl-card').length === 4 && /Свернуть/.test(box.querySelector('.csl-more').textContent));
+  box.querySelector('.csl-more').click(); await sleep(50);
+  await M.cslive.load(); await sleep(100);
 
   console.log('\n== Ставка');
-  odds[0].click(); await sleep(200);
+  d.querySelector('#cs-live .csl-odd').click(); await sleep(200);   // карточки перерисованы — ищем кнопку заново
   const inp = $('csl-amt');
   check('купон открыт в карточке: FaZe Clan, «Победа на карте 2», кэф', !!inp && /FaZe Clan/.test(d.querySelector('.csl-slip-head').textContent) && /Победа на карте 2/.test(d.querySelector('.csl-slip-head').textContent));
   inp.value = '2000000'; inp.dispatchEvent(new w.Event('input'));
@@ -123,8 +146,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('рынок матча приостановлен: «🔒 ⏸ Приостановлено у букмекера»', /Приостановлено у букмекера/.test(box.textContent), box.textContent.slice(0, 500));
   setState({ series: [1, 1], rounds: [2, 1] });
   await sleep(5200); await M.cslive.load(); await sleep(300);
-  check('следующая карта: счёт 1:1, «3-я карта 1:2», рынок «Победа на карте 3»', box.querySelector('.csl-score').textContent.replace(/\s/g, '') === '1:1'
-    && /3-я карта\s*1:2/.test(box.textContent) && /Победа на карте 3/.test(box.textContent), box.textContent.slice(0, 300));
+  check('следующая карта: счёт 1:1, «3-я карта 1:2», рынок «Карта 3»', box.querySelector('.csl-score').textContent.replace(/\s/g, '') === '1:1'
+    && /3-я карта\s*1:2/.test(box.textContent) && box.querySelector('.csl-mk-t').textContent === 'Карта 3', box.textContent.slice(0, 300));
 
   check('нет ошибок JS', errors.length === 0, errors.join('\n'));
   console.log(`\nИтого: ${okc} ✓, ${bad} ✗`);
