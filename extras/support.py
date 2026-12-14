@@ -319,7 +319,7 @@ def _ticket_for_message(conn, uid):
     n = one(
         conn,
         "SELECT COUNT(*) FROM support_messages m JOIN support_tickets t ON t.id=m.ticket_id "
-        "WHERE t.user_id=? AND m.sender='user' AND m.created_at>=?",
+        "WHERE t.user_id=? AND m.sender='user' AND m.created_at>=? AND m.text NOT LIKE '🔗 %'",  # вопросы ИИ по матчу/ставке (extras/askai.py) — без лимита
         (uid, since),
     )[0]
     if n >= RATE_LIMIT:

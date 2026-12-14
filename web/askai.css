@@ -1,0 +1,43 @@
+/* «Спросить ИИ» в «Поддержке» (web/askai.js). Все классы с префиксом askai-. */
+.askai-bar { display: flex; flex-direction: column; gap: 7px; padding: 9px; border-radius: 12px; background: rgba(124, 92, 255, .1); border: 1px solid rgba(124, 92, 255, .35); }
+.askai-bar.hidden { display: none; }
+.askai-chip { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.askai-chip-ico { flex: none; }
+.askai-chip-t { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 800; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askai-x { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--muted); font-size: 12px; line-height: 1; cursor: pointer; }
+.askai-x:active { transform: scale(.92); }
+.askai-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.askai-quick .askai-q-btn { font-size: 12px; padding: 6px 10px; white-space: normal; text-align: left; }
+.askai-hint { font-size: 11px; color: var(--muted); }
+.sup-form .row .askai-pick { flex: none; width: 52px; font-size: 20px; padding: 0; }
+.sup-form .row .askai-pick.on { border-color: var(--primary); background: rgba(124, 92, 255, .25); }
+
+.sup-msg .askai-tag { display: inline-block; max-width: 100%; margin-bottom: 4px; padding: 2px 8px; border-radius: 8px; font-size: 11px; font-weight: 800;
+  background: rgba(0, 0, 0, .22); color: var(--primary-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; }
+.sup-msg .askai-q { display: block; }
+.sup-msg .askai-wait { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
+
+.askai-card-btn { width: 100%; margin-top: 6px; padding: 8px; border-radius: 11px; font-size: 12.5px; font-weight: 800; color: var(--text);
+  background: rgba(124, 92, 255, .12); border: 1px solid rgba(124, 92, 255, .4); cursor: pointer; }
+.askai-card-btn:active { transform: scale(.98); }
+.askai-card-btn + .bell { margin-top: 8px; }
+.askai-bet-btn { margin-top: 0; }
+
+.askai-sheet { max-height: 88vh; display: flex; flex-direction: column; }
+.askai-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 12px; background: var(--surface-2); margin-bottom: 10px; }
+.askai-seg-b { padding: 9px; border-radius: 9px; border: 0; background: transparent; color: var(--muted); font-weight: 800; font-size: 13px; cursor: pointer; }
+.askai-seg-b.active { background: var(--grad); color: #fff; }
+.askai-mtools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.askai-mtools.hidden { display: none; }
+.askai-mtabs { display: flex; gap: 6px; }
+.askai-list { overflow-y: auto; display: flex; flex-direction: column; gap: 7px; min-height: 120px; padding-bottom: 6px; }
+.askai-item { text-align: left; width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+.askai-item:active { transform: scale(.99); border-color: var(--primary); }
+.askai-item-top { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); font-weight: 700; }
+.askai-sport { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askai-item-t { font-weight: 800; font-size: 13.5px; margin: 3px 0; }
+.askai-item-o { font-size: 12px; color: var(--muted); }
+.askai-live { flex: none; color: #fff; background: var(--lose); border-radius: 6px; padding: 0 6px; font-weight: 900; font-size: 10px; line-height: 16px; }
+.askai-time { flex: none; }
+.askai-st { flex: none; font-weight: 800; }
+.askai-st.st-won { color: var(--win); } .askai-st.st-lost { color: var(--lose); } .askai-st.st-cashed { color: var(--gold); } .askai-st.st-pending { color: var(--primary-2); }
