@@ -64,6 +64,7 @@
       </div>
       <div class="csl-mks">${mk}</div>
       ${g.best_of && g.best_of > 1 ? `<button type="button" class="esm-more" data-action="esm-open" data-id="${g.event_id}">🎮 Ещё рынки: счёт серии, тоталы, раунды</button>` : ''}
+      ${M.streams ? M.streams.btn(g.event_id) : ''}
       <div class="csl-slot"></div>
       ${my ? `<div class="csl-my"><div class="csl-my-h">Мои live-ставки${mine.length > 2 ? ` · ещё ${mine.length - 2} в «Истории»` : ''}</div>${my}</div>` : ''}
     </article>`;

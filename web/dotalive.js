@@ -205,7 +205,7 @@
       const tag = soon ? 'div' : 'button';
       return `
       <${tag} ${soon ? '' : `type="button" data-action="dl-open" data-id="${esc(g.id)}"`} class="gcard dl-card ${g.state}">
-        <div class="dl-card-top">${cardState(g)}${g.live_bet ? '<span class="dl-tag bet">📈 ставки live</span>' : ''}<small>${esc(g.league || 'Dota 2')}${series(g) ? ' · ' + series(g) : ''}</small></div>
+        <div class="dl-card-top">${cardState(g)}${g.live_bet ? '<span class="dl-tag bet">📈 ставки live</span>' : ''}${g.event && M.streams && M.streams.has(g.event.id) ? '<span class="dl-tag stm">📺 эфир</span>' : ''}<small>${esc(g.league || 'Dota 2')}${series(g) ? ' · ' + series(g) : ''}</small></div>
         <div class="dl-row"><span class="dl-tm">${logo(g.radiant, 'r')}<b>${esc(tname(g.radiant, 'r'))}</b></span>
           <span class="dl-sc">${soon ? '<i>vs</i>' : `${g.radiant.score}<i>:</i>${g.dire.score}`}</span>
           <span class="dl-tm right"><b>${esc(tname(g.dire, 'd'))}</b>${logo(g.dire, 'd')}</span></div>
@@ -429,6 +429,7 @@
         ${g.lead != null ? `<div class="dl-bar"><i style="width:${Math.max(4, Math.min(96, 50 + (g.lead / 20000) * 50)).toFixed(1)}%"></i></div><div class="dl-barl">${leadPill(g)}</div>` : ''}
         ${g.spectators ? `<div class="dl-spec">👁 ${fmt(g.spectators)} зрителей в клиенте</div>` : ''}
       </div>
+      ${g.event && g.event.id && M.streams ? M.streams.btn(g.event.id) : ''}
       ${lagCard(g, ended)}
       ${eventCard(g.event)}
       ${betCard(g, ended)}
