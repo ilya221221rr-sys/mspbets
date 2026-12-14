@@ -10,8 +10,10 @@ extras/dotalive.py — 🔴 «Dota 2 Live»: просмотр идущих пр�
 
 Нагрузка: никаких фоновых задач и записей в базу. Источник опрашивается только когда кто-то смотрит экран,
 ответ общий для всех и кешируется (Steam — 15 с, OpenDota — 45 с, у неё дневной лимит запросов).
-График преимущества копится в памяти по снимкам; завершённый матч ещё 30 минут виден с итоговым счётом.
-Матч связывается с нашим событием в ленте (sport = «Dota 2») по названиям команд.
+График преимущества копится в памяти по снимкам; завершённая карта ещё 30 минут видна с итоговым счётом.
+Показываются ТОЛЬКО матчи из нашей ленты ставок (sport = «Dota 2»): игра связывается с событием по названиям команд,
+остальные турнирные игры отбрасываются. Если в ленте нет идущих матчей, источник вообще не опрашивается.
+Между картами серии игра пропадает из выдачи Steam — матч остаётся в списке как «перерыв» с итогом карты.
 
 DOTALIVE_FIXTURE=путь.json — вместо сети читать ответ Steam или OpenDota из файла (для тестов).
 """
@@ -45,9 +47,10 @@ SPORT = "Dota 2"
 ISO = "%Y-%m-%dT%H:%M:%S+00:00"
 
 _lock = threading.Lock()
-_state = {"t": 0.0, "games": {}, "order": [], "source": None, "error": None, "links": {}}
+_state = {"t": 0.0, "games": {}, "order": [], "events": [], "source": None, "error": None}
 _ended = {}                   # match_id → (время исчезновения, последний снимок)
 _hist = {}                    # match_id → [(секунда игры, преимущество Radiant)]
+_seen = {}                    # event_id → когда по матчу ленты последний раз были live-данные
 _leagues = {"t": 0.0, "map": {}, "busy": False}
 
 
@@ -220,12 +223,14 @@ def same_team(a, b):
 
 
 def _feed_events():
+    """События Dota 2 из нашей ленты ставок, которые могут идти сейчас (не рассчитаны, старт от −8 ч до +30 мин)."""
     now = datetime.now(timezone.utc)
-    lo, hi = (now - timedelta(hours=10)).strftime(ISO), (now + timedelta(hours=1)).strftime(ISO)
+    lo, hi = (now - timedelta(hours=8)).strftime(ISO), (now + timedelta(minutes=30)).strftime(ISO)
     with db() as conn:
         rows = all_(conn, """SELECT e.id, e.title, e.status, e.starts_at, f.league, f.home_logo, f.away_logo
                              FROM events e LEFT JOIN feed_events f ON f.event_id=e.id
-                             WHERE e.sport=? AND e.starts_at BETWEEN ? AND ?""", (SPORT, lo, hi))
+                             WHERE e.sport=? AND e.status IN ('open', 'closed') AND e.starts_at BETWEEN ? AND ?
+                             ORDER BY e.starts_at""", (SPORT, lo, hi))
     out = []
     for eid, title, status, starts, league, hl, al in rows:
         p = re.split(r"\s+[—–-]\s+", str(title or ""))
@@ -236,12 +241,22 @@ def _feed_events():
 
 
 def link(game, events):
+    """Событие ленты для игры: обе команды совпали; иначе — одна команда совпала точно и других кандидатов с ней нет
+    (команда не может играть два матча сразу). Возвращает (событие, порядок_обратный)."""
     r, d = game["radiant"]["name"], game["dire"]["name"]
     for e in events:
         if same_team(r, e["home"]) and same_team(d, e["away"]):
             return e, False
         if same_team(r, e["away"]) and same_team(d, e["home"]):
             return e, True
+    nr, nd = norm_team(r), norm_team(d)
+    for name, is_r in ((nr, True), (nd, False)):
+        if len(name) < 3:
+            continue
+        cand = [(e, norm_team(e["home"]) == name) for e in events if name in (norm_team(e["home"]), norm_team(e["away"]))]
+        if len(cand) == 1:
+            e, at_home = cand[0]
+            return e, (at_home != is_r)
     return None, False
 
 
@@ -257,7 +272,8 @@ def _push_hist(g):
 
 
 def refresh(force=False):
-    """Обновить кеш, если устарел. Сеть — вне блокировки базы; одновременно грузит только один поток."""
+    """Обновить кеш, если устарел. Сеть — вне блокировки базы; одновременно грузит только один поток.
+    В кеш попадают ТОЛЬКО игры, связанные с матчами Dota 2 из нашей ленты ставок."""
     st = _state
     ttl = STEAM_TTL if st["source"] == "steam" else OD_TTL
     if not force and st["t"] and time.time() - st["t"] < ttl:
@@ -267,50 +283,101 @@ def refresh(force=False):
     try:
         if not force and st["t"] and time.time() - st["t"] < ttl:
             return st
-        src, games, err = fetch()
-        now = time.time()
-        if games is None:
-            st.update(t=now - ttl + 10, error=err)  # ошибка — повтор через 10 с
-            return st
-        leagues = _league_names()
         try:
             events = _feed_events()
         except Exception as e:
             log.warning("dotalive feed: %s", e)
-            events = []
+            events = st.get("events") or []
+        now = time.time()
+        if not events:  # в ленте нет идущих матчей Dota 2 — источник даже не дёргаем
+            for mid, g in st["games"].items():
+                _ended[mid] = (now, g)
+            st.update(t=now, games={}, order=[], events=[], source=st["source"], error=None)
+            _cleanup(now, {})
+            return st
+        src, games, err = fetch()
+        if games is None:
+            st.update(t=now - ttl + 10, error=err, events=events)  # ошибка — повтор через 10 с
+            return st
+        leagues = _league_names()
         fresh, order = {}, []
         for g in games:
             if not is_pro(g) or g.pop("_ended", False):
                 continue
             ev, swap = link(g, events)
-            g["event"] = {"id": ev["id"], "title": ev["title"], "status": ev["status"]} if ev else None
-            g["league"] = (ev and ev.get("league")) or leagues.get(g["league_id"]) or None
-            if ev:
-                g["radiant"]["logo"] = ev["away_logo"] if swap else ev["home_logo"]
-                g["dire"]["logo"] = ev["home_logo"] if swap else ev["away_logo"]
+            if not ev:
+                continue  # матча нет в ленте ставок — не показываем
+            g["event"] = {"id": ev["id"], "title": ev["title"], "status": ev["status"]}
+            g["league"] = ev.get("league") or leagues.get(g["league_id"]) or None
+            g["radiant"]["logo"] = ev["away_logo"] if swap else ev["home_logo"]
+            g["dire"]["logo"] = ev["home_logo"] if swap else ev["away_logo"]
             _push_hist(g)
+            _seen[ev["id"]] = now
             fresh[g["id"]] = g
             order.append(g["id"])
-        for mid, g in st["games"].items():  # пропавшие из выдачи — «матч завершён»
+        for mid, g in st["games"].items():  # пропавшие из выдачи — карта завершена
             if mid not in fresh:
                 _ended[mid] = (now, g)
-        for mid in [m for m, (t, _) in _ended.items() if now - t > KEEP_ENDED or m in fresh]:
-            _ended.pop(mid, None)
-        for mid in [m for m in _hist if m not in fresh and m not in _ended]:
-            _hist.pop(mid, None)
-        order.sort(key=lambda m: (fresh[m]["event"] is None, -fresh[m]["spectators"]))
-        st.update(t=now, games=fresh, order=order, source=src, error=err)
+        _cleanup(now, fresh)
+        order.sort(key=lambda m: -fresh[m]["spectators"])
+        st.update(t=now, games=fresh, order=order, events=events, source=src, error=err)
         return st
     finally:
         _lock.release()
 
 
-def _brief(g):
-    side = lambda s: {"name": s["name"], "score": s["score"], "series_wins": s["series_wins"], "logo": s.get("logo"),
-                      "heroes": [p["hero"] for p in s["players"]][:5]}
-    return {"id": g["id"], "league": g["league"], "time": g["time"], "lead": g["lead"], "best_of": g["best_of"],
+def _cleanup(now, fresh):
+    for mid in [m for m, (t, _) in _ended.items() if now - t > KEEP_ENDED or m in fresh]:
+        _ended.pop(mid, None)
+    for mid in [m for m in _hist if m not in fresh and m not in _ended]:
+        _hist.pop(mid, None)
+    for eid in [e for e, t in _seen.items() if now - t > 12 * 3600]:
+        _seen.pop(eid, None)
+
+
+def _side_brief(s):
+    return {"name": s["name"], "score": s["score"], "series_wins": s["series_wins"], "logo": s.get("logo"),
+            "heroes": [p["hero"] for p in s["players"]][:5]}
+
+
+def _brief(g, state="live"):
+    return {"id": g["id"], "state": state, "league": g["league"], "time": g["time"], "lead": g["lead"], "best_of": g["best_of"],
             "spectators": g["spectators"], "detailed": g["detailed"], "event": g["event"],
-            "radiant": side(g["radiant"]), "dire": side(g["dire"])}
+            "radiant": _side_brief(g["radiant"]), "dire": _side_brief(g["dire"])}
+
+
+def items(st):
+    """Список экрана: только матчи Dota 2 из ленты ставок.
+    live — карта идёт; break — карта закончилась, ждём следующую / итог (до 30 мин); soon — начало по ленте, трансляции ещё нет."""
+    now = datetime.now(timezone.utc)
+    live = {g["event"]["id"]: g for g in (st["games"][m] for m in st["order"])}
+    ended = {}
+    for mid, (t, g) in _ended.items():
+        eid = (g.get("event") or {}).get("id")
+        if eid and (eid not in ended or t > ended[eid][0]):
+            ended[eid] = (t, g)
+    out = []
+    for ev in st.get("events") or []:
+        if ev["id"] in live:
+            out.append(_brief(live[ev["id"]], "live"))
+        elif ev["id"] in ended:
+            out.append(_brief(ended[ev["id"]][1], "break"))
+        else:
+            try:
+                start = datetime.fromisoformat(ev["starts_at"])
+            except (TypeError, ValueError):
+                continue
+            if ev["id"] in _seen:
+                continue  # карты уже были, новой нет больше 30 минут — матч, скорее всего, закончился
+            if timedelta(minutes=-15) <= now - start <= timedelta(minutes=60):  # вот-вот начнётся / задерживается
+                side = lambda n, logo: {"name": n, "score": 0, "series_wins": 0, "logo": logo, "heroes": []}
+                out.append({"id": None, "state": "soon", "league": ev.get("league"), "time": 0, "lead": None, "best_of": None,
+                            "spectators": 0, "detailed": False, "starts_at": ev["starts_at"],
+                            "event": {"id": ev["id"], "title": ev["title"], "status": ev["status"]},
+                            "radiant": side(ev["home"], ev["home_logo"]), "dire": side(ev["away"], ev["away_logo"])})
+    rank = {"live": 0, "break": 1, "soon": 2}
+    out.sort(key=lambda x: (rank[x["state"]], -x["spectators"]))
+    return out[:MAX_LIST]
 
 
 def _meta(st):
@@ -323,7 +390,8 @@ def _meta(st):
 def live_list(request: Request):
     auth(request)
     st = refresh()
-    return {**_meta(st), "games": [_brief(st["games"][m]) for m in st["order"][:MAX_LIST]], "total": len(st["order"])}
+    games = items(st)
+    return {**_meta(st), "games": games, "total": len(games), "live": sum(1 for g in games if g["state"] == "live")}
 
 
 @router.get("/match/{mid}")
@@ -341,14 +409,15 @@ def live_match(mid: str, request: Request):
 
 @router.get("/count")
 def live_count(request: Request):
-    """Для баннера в ленте: сколько матчей идёт сейчас (без деталей)."""
+    """Для баннера в ленте: сколько матчей из ленты идёт сейчас."""
     auth(request)
-    st = refresh()
-    return {"total": len(st["order"]), "top": [_brief(st["games"][m]) for m in st["order"][:2]]}
+    games = items(refresh())
+    return {"total": len(games), "live": sum(1 for g in games if g["state"] == "live"), "top": games[:2]}
 
 
 def _reset_for_tests():
-    _state.update(t=0.0, games={}, order=[], source=None, error=None)
+    _state.update(t=0.0, games={}, order=[], events=[], source=None, error=None)
     _ended.clear()
     _hist.clear()
+    _seen.clear()
 
