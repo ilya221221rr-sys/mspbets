@@ -1,0 +1,578 @@
+{
+ "result": {
+  "games": [
+   {
+    "players": [
+     {
+      "account_id": 1001,
+      "name": "Yatoro",
+      "hero_id": 8,
+      "team": 0
+     },
+     {
+      "account_id": 1002,
+      "name": "Larl",
+      "hero_id": 74,
+      "team": 0
+     },
+     {
+      "account_id": 1003,
+      "name": "Collapse",
+      "hero_id": 129,
+      "team": 0
+     },
+     {
+      "account_id": 1004,
+      "name": "Mira",
+      "hero_id": 86,
+      "team": 0
+     },
+     {
+      "account_id": 1005,
+      "name": "Miposhka",
+      "hero_id": 26,
+      "team": 0
+     },
+     {
+      "account_id": 2001,
+      "name": "dyrachyo",
+      "hero_id": 1,
+      "team": 1
+     },
+     {
+      "account_id": 2002,
+      "name": "Quinn",
+      "hero_id": 17,
+      "team": 1
+     },
+     {
+      "account_id": 2003,
+      "name": "Ace",
+      "hero_id": 2,
+      "team": 1
+     },
+     {
+      "account_id": 2004,
+      "name": "tOfu",
+      "hero_id": 87,
+      "team": 1
+     },
+     {
+      "account_id": 2005,
+      "name": "Seleri",
+      "hero_id": 5,
+      "team": 1
+     },
+     {
+      "account_id": 9,
+      "name": "Caster",
+      "hero_id": 0,
+      "team": 4
+     }
+    ],
+    "radiant_team": {
+     "team_name": "Team Spirit",
+     "team_id": 7119388,
+     "team_logo": 0,
+     "complete": true
+    },
+    "dire_team": {
+     "team_name": "Gaimin Gladiators",
+     "team_id": 8599101,
+     "team_logo": 0,
+     "complete": true
+    },
+    "lobby_id": 27100,
+    "match_id": 8123456789,
+    "spectators": 48210,
+    "league_id": 17420,
+    "stream_delay_s": 120,
+    "radiant_series_wins": 1,
+    "dire_series_wins": 0,
+    "series_type": 1,
+    "scoreboard": {
+     "duration": 1874.6,
+     "roshan_respawn_timer": 312,
+     "radiant": {
+      "score": 24,
+      "tower_state": 1974,
+      "barracks_state": 63,
+      "picks": [
+       {
+        "hero_id": 8
+       },
+       {
+        "hero_id": 74
+       },
+       {
+        "hero_id": 129
+       },
+       {
+        "hero_id": 86
+       },
+       {
+        "hero_id": 26
+       }
+      ],
+      "bans": [
+       {
+        "hero_id": 14
+       },
+       {
+        "hero_id": 99
+       },
+       {
+        "hero_id": 53
+       },
+       {
+        "hero_id": 120
+       },
+       {
+        "hero_id": 44
+       },
+       {
+        "hero_id": 93
+       },
+       {
+        "hero_id": 35
+       }
+      ],
+      "players": [
+       {
+        "player_slot": 0,
+        "account_id": 1001,
+        "hero_id": 8,
+        "kills": 1,
+        "death": 8,
+        "assists": 5,
+        "last_hits": 227,
+        "denies": 18,
+        "gold": 337,
+        "level": 20,
+        "gold_per_min": 409,
+        "xp_per_min": 369,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 73,
+        "item1": 63,
+        "item2": 102,
+        "item3": 42,
+        "item4": 1,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": -5592,
+        "position_y": 104,
+        "net_worth": 18702
+       },
+       {
+        "player_slot": 1,
+        "account_id": 1002,
+        "hero_id": 74,
+        "kills": 0,
+        "death": 1,
+        "assists": 9,
+        "last_hits": 362,
+        "denies": 20,
+        "gold": 2487,
+        "level": 12,
+        "gold_per_min": 595,
+        "xp_per_min": 649,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 63,
+        "item1": 145,
+        "item2": 116,
+        "item3": 180,
+        "item4": 102,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": -501,
+        "position_y": -6188,
+        "net_worth": 12244
+       },
+       {
+        "player_slot": 2,
+        "account_id": 1003,
+        "hero_id": 129,
+        "kills": 6,
+        "death": 2,
+        "assists": 5,
+        "last_hits": 332,
+        "denies": 9,
+        "gold": 2394,
+        "level": 25,
+        "gold_per_min": 649,
+        "xp_per_min": 442,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 116,
+        "item1": 180,
+        "item2": 139,
+        "item3": 63,
+        "item4": 147,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": -5312,
+        "position_y": 2528,
+        "net_worth": 23717
+       },
+       {
+        "player_slot": 3,
+        "account_id": 1004,
+        "hero_id": 86,
+        "kills": 1,
+        "death": 0,
+        "assists": 8,
+        "last_hits": 294,
+        "denies": 21,
+        "gold": 2277,
+        "level": 18,
+        "gold_per_min": 697,
+        "xp_per_min": 510,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 102,
+        "item1": 108,
+        "item2": 116,
+        "item3": 180,
+        "item4": 259,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": 628,
+        "position_y": 2593,
+        "net_worth": 19849
+       },
+       {
+        "player_slot": 4,
+        "account_id": 1005,
+        "hero_id": 26,
+        "kills": 11,
+        "death": 3,
+        "assists": 4,
+        "last_hits": 334,
+        "denies": 9,
+        "gold": 2251,
+        "level": 19,
+        "gold_per_min": 748,
+        "xp_per_min": 525,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 259,
+        "item1": 147,
+        "item2": 145,
+        "item3": 168,
+        "item4": 63,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": 4951,
+        "position_y": 353,
+        "net_worth": 14435
+       }
+      ],
+      "abilities": []
+     },
+     "dire": {
+      "score": 17,
+      "tower_state": 1796,
+      "barracks_state": 51,
+      "picks": [
+       {
+        "hero_id": 1
+       },
+       {
+        "hero_id": 17
+       },
+       {
+        "hero_id": 2
+       },
+       {
+        "hero_id": 87
+       },
+       {
+        "hero_id": 5
+       }
+      ],
+      "bans": [
+       {
+        "hero_id": 11
+       },
+       {
+        "hero_id": 19
+       },
+       {
+        "hero_id": 41
+       },
+       {
+        "hero_id": 25
+       },
+       {
+        "hero_id": 22
+       },
+       {
+        "hero_id": 39
+       },
+       {
+        "hero_id": 64
+       }
+      ],
+      "players": [
+       {
+        "player_slot": 128,
+        "account_id": 2001,
+        "hero_id": 1,
+        "kills": 12,
+        "death": 5,
+        "assists": 6,
+        "last_hits": 290,
+        "denies": 13,
+        "gold": 260,
+        "level": 22,
+        "gold_per_min": 339,
+        "xp_per_min": 741,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 63,
+        "item1": 116,
+        "item2": 180,
+        "item3": 102,
+        "item4": 42,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": 2143,
+        "position_y": 2388,
+        "net_worth": 15280
+       },
+       {
+        "player_slot": 129,
+        "account_id": 2002,
+        "hero_id": 17,
+        "kills": 9,
+        "death": 7,
+        "assists": 4,
+        "last_hits": 87,
+        "denies": 8,
+        "gold": 2041,
+        "level": 23,
+        "gold_per_min": 640,
+        "xp_per_min": 383,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 73,
+        "item1": 259,
+        "item2": 108,
+        "item3": 36,
+        "item4": 254,
+        "item5": 0,
+        "respawn_timer": 23,
+        "position_x": -6006,
+        "position_y": 4979,
+        "net_worth": 15145
+       },
+       {
+        "player_slot": 130,
+        "account_id": 2003,
+        "hero_id": 2,
+        "kills": 5,
+        "death": 0,
+        "assists": 16,
+        "last_hits": 221,
+        "denies": 5,
+        "gold": 2602,
+        "level": 13,
+        "gold_per_min": 552,
+        "xp_per_min": 380,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 50,
+        "item1": 147,
+        "item2": 259,
+        "item3": 102,
+        "item4": 73,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": -3425,
+        "position_y": 5586,
+        "net_worth": 14418
+       },
+       {
+        "player_slot": 131,
+        "account_id": 2004,
+        "hero_id": 87,
+        "kills": 7,
+        "death": 1,
+        "assists": 7,
+        "last_hits": 269,
+        "denies": 12,
+        "gold": 2350,
+        "level": 16,
+        "gold_per_min": 752,
+        "xp_per_min": 420,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 147,
+        "item1": 259,
+        "item2": 145,
+        "item3": 102,
+        "item4": 168,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": 6423,
+        "position_y": 53,
+        "net_worth": 23029
+       },
+       {
+        "player_slot": 132,
+        "account_id": 2005,
+        "hero_id": 5,
+        "kills": 6,
+        "death": 3,
+        "assists": 6,
+        "last_hits": 82,
+        "denies": 5,
+        "gold": 719,
+        "level": 15,
+        "gold_per_min": 637,
+        "xp_per_min": 469,
+        "ultimate_state": 3,
+        "ultimate_cooldown": 0,
+        "item0": 180,
+        "item1": 259,
+        "item2": 102,
+        "item3": 108,
+        "item4": 73,
+        "item5": 0,
+        "respawn_timer": 0,
+        "position_x": -6803,
+        "position_y": 945,
+        "net_worth": 24304
+       }
+      ],
+      "abilities": []
+     }
+    }
+   },
+   {
+    "players": [
+     {
+      "account_id": 3001,
+      "name": "PlayerA0",
+      "hero_id": 10,
+      "team": 0
+     },
+     {
+      "account_id": 3002,
+      "name": "PlayerA1",
+      "hero_id": 18,
+      "team": 0
+     },
+     {
+      "account_id": 3003,
+      "name": "PlayerA2",
+      "hero_id": 30,
+      "team": 0
+     },
+     {
+      "account_id": 3004,
+      "name": "PlayerA3",
+      "hero_id": 0,
+      "team": 0
+     },
+     {
+      "account_id": 3005,
+      "name": "PlayerA4",
+      "hero_id": 0,
+      "team": 0
+     },
+     {
+      "account_id": 4001,
+      "name": "PlayerB0",
+      "hero_id": 0,
+      "team": 1
+     },
+     {
+      "account_id": 4002,
+      "name": "PlayerB1",
+      "hero_id": 0,
+      "team": 1
+     },
+     {
+      "account_id": 4003,
+      "name": "PlayerB2",
+      "hero_id": 0,
+      "team": 1
+     },
+     {
+      "account_id": 4004,
+      "name": "PlayerB3",
+      "hero_id": 0,
+      "team": 1
+     },
+     {
+      "account_id": 4005,
+      "name": "PlayerB4",
+      "hero_id": 0,
+      "team": 1
+     }
+    ],
+    "radiant_team": {
+     "team_name": "BetBoom Team",
+     "team_id": 8255888
+    },
+    "dire_team": {
+     "team_name": "Tundra Esports",
+     "team_id": 8291895
+    },
+    "lobby_id": 27200,
+    "match_id": 8123456790,
+    "spectators": 9100,
+    "league_id": 17420,
+    "stream_delay_s": 120,
+    "radiant_series_wins": 0,
+    "dire_series_wins": 0,
+    "series_type": 0,
+    "scoreboard": {
+     "duration": 0,
+     "roshan_respawn_timer": 0,
+     "radiant": {
+      "score": 0,
+      "picks": [
+       {
+        "hero_id": 10
+       },
+       {
+        "hero_id": 18
+       },
+       {
+        "hero_id": 30
+       }
+      ],
+      "bans": [
+       {
+        "hero_id": 14
+       }
+      ]
+     },
+     "dire": {
+      "score": 0,
+      "picks": [],
+      "bans": [
+       {
+        "hero_id": 99
+       }
+      ]
+     }
+    }
+   },
+   {
+    "players": [],
+    "radiant_team": {},
+    "dire_team": {},
+    "lobby_id": 1,
+    "match_id": 0,
+    "league_id": 0,
+    "spectators": 3
+   }
+  ]
+ },
+ "status": 200
+}
