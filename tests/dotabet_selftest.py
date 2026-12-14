@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT); os.chdir(ROOT)
 DB = os.path.join(tempfile.mkdtemp(), "db.db")
 os.environ.update(BOT_TOKEN="123456:TESTTOKEN", TURSO_DATABASE_URL="x", TURSO_AUTH_TOKEN="y", ADMIN_IDS="1", FEED_ENABLED="0", PLUS_BG="0",
-                  DOTABET_DELAY="1", DOTABET_ENABLED="1")
+                  DOTABET_DELAY="1")
 import libsql
 _real = libsql.connect
 libsql.connect = lambda *a, **k: _real(DB)
@@ -140,16 +140,20 @@ print("\n== Выключатель и задержка DotaTV")
 B._reset_for_tests()
 B.ENABLED = False
 pz = B.price(clean(1200), EVEN, False)
-check("выключатель DOTABET_ENABLED=0 (по умолчанию) → рынки закрыты с пояснением", not pz["open"] and "временно закрыты" in pz["reason"]
+check("выключатель DOTABET_ENABLED=0 → рынки закрыты с пояснением", not pz["open"] and "временно закрыты" in pz["reason"]
       and all(not m["open"] and m["odds"] is None for m in pz["markets"]), pz)
 B.ENABLED = True
 B._reset_for_tests()
 gl = clean(1200); gl["delay"] = 600
+check("DOTABET_MAX_DELAY=0 (по умолчанию) → задержка 10 мин не закрывает рынки", B.MAX_DELAY == 0 and B.price(gl, EVEN, False)["open"])
+B.MAX_DELAY = 120
+B._reset_for_tests()
 pl = B.price(gl, EVEN, False)
 check("Steam сообщает задержку 10 мин → рынки закрыты: «отстают от трансляции на 10 мин»", not pl["open"] and "на 10 мин" in pl["reason"], pl["reason"])
 B._reset_for_tests()
 gl["delay"] = 120
 check("задержка 2 мин — в пределах DOTABET_MAX_DELAY=120 → рынки открыты", B.price(gl, EVEN, False)["open"])
+B.MAX_DELAY = 0
 
 print("\n== Рынки, приостановка, закрытие")
 B._reset_for_tests()

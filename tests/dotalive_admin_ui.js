@@ -1,4 +1,4 @@
-// UI-проверка «Dota 2 Live» глазами админа при live-ставках по умолчанию (выключены) (jsdom).
+// UI-проверка «Dota 2 Live» глазами админа при настройках по умолчанию (live-ставки включены) (jsdom).
 // Запуск (свежая база, ответ Steam из файла):
 //   LOCAL_DB=/tmp/ui/D.db PLUS_BG=0 DOTALIVE_FIXTURE=tests/fixtures/dotalive_steam.json python tests/serve_local.py,
 //   затем LOCAL_DB=/tmp/ui/D.db NODE_PATH=/tmp/ui/node_modules node tests/dotalive_admin_ui.js
@@ -72,11 +72,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('результаты: 3 источника, Fonbet ✅, 1xBet ⚠️ с пометкой, Pinnacle ❌ с ошибкой', pr.querySelectorAll('.dl-pr').length === 3 && pr.querySelectorAll('.dl-pr.ok').length === 1
     && /⚠️ 1xBet/.test(pr.textContent) && /блокировку/.test(pr.textContent) && /❌ Pinnacle/.test(pr.textContent) && /ReadTimeout/.test(pr.textContent), pr.textContent.replace(/\s+/g, ' '));
   check('кнопка «Скопировать результат»', !!pr.querySelector('[data-action="dl-probe-copy"]'));
-  console.log('\n== Live-ставки выключены по умолчанию');
+  console.log('\n== Live-ставки включены по умолчанию (без DOTABET_ENABLED)');
   d.querySelector('#dl-body .dl-card.live').click(); await sleep(1200);
   const bc = d.querySelector('.dl-bet');
-  check('на экране матча: «Live-ставки временно закрыты», кнопок с кэфами нет', bc && /Live-ставки временно закрыты: данные отстают от трансляции/.test(bc.textContent) && !d.querySelector('.dl-odd'), bc && bc.textContent);
-  check('в списке нет отметки «ставки live»', (await M.showTab('dotalive'), await sleep(800), !d.querySelector('.dl-tag.bet')));
+  check('на экране матча есть кнопки с кэфами, надписи «временно закрыты» нет', bc && !/временно закрыты/.test(bc.textContent) && d.querySelectorAll('.dl-odd').length >= 2, bc && bc.textContent);
   console.log('\nОшибки страницы:', errors.length ? errors : 'нет');
   check('без JS-ошибок', errors.length === 0, errors.join('\n'));
   console.log(`\nИтого: ${okc} ✓, ${bad} ✗`);

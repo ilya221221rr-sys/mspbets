@@ -1,6 +1,6 @@
 // UI-проверка «Dota 2 Live» (jsdom).
 // Запуск (свежая база, ответ Steam из файла):
-//   LOCAL_DB=/tmp/ui/D.db PLUS_BG=0 DOTABET_ENABLED=1 DOTALIVE_FIXTURE=tests/fixtures/dotalive_steam.json python tests/serve_local.py,
+//   LOCAL_DB=/tmp/ui/D.db PLUS_BG=0 DOTALIVE_FIXTURE=tests/fixtures/dotalive_steam.json python tests/serve_local.py,
 //   затем LOCAL_DB=/tmp/ui/D.db NODE_PATH=/tmp/ui/node_modules node tests/dotalive_ui.js
 const { JSDOM, VirtualConsole } = require('jsdom');
 const crypto = require('crypto');
