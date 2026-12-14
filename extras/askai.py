@@ -33,7 +33,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from . import betting, support
+from . import betting, core, support
 from .core import all_, auth, db, money, now_iso, one, touch_user
 
 log = logging.getLogger("mspbets.askai")
@@ -715,24 +715,51 @@ def _clean_md(t):
     return t.strip()
 
 
-def ai_reply(kind, label, d, history, question):
-    """-> (текст, источник 'ai' | 'stats')."""
+AI_MAX_TOKENS = 2500      # с запасом: у моделей с «размышлениями» они входят в этот же лимит
+LITE_DROP = ("espn", "recent_form_our_db", "head_to_head_our_db", "odds_movement", "players_bets", "fonbet_odds_trend")
+
+
+def _lite(d):
+    """Урезанное досье для повторной попытки: без второстепенных блоков, live — без списка рынков."""
+    x = {k: v for k, v in d.items() if k not in LITE_DROP}
+    if isinstance(x.get("live"), dict):
+        x["live"] = {k: v for k, v in x["live"].items() if k != "live_markets"}
+    return x
+
+
+def _messages(kind, d, history, question):
     what = "матч" if kind == "match" else "свою ставку"
-    sysmsg = SYSTEM.format(what=what, dossier=json.dumps(d, ensure_ascii=False, default=str))
+    sysmsg = SYSTEM.format(what=what, dossier=json.dumps(d, ensure_ascii=False, default=str, separators=(",", ":")))
     msgs = [{"role": "system", "content": sysmsg}]
     for role, text in history:
         msgs.append({"role": role, "content": text})
     msgs.append({"role": "user", "content": question})
+    return msgs
+
+
+def ai_reply(kind, label, d, history, question, is_admin=False):
+    """-> (текст, источник 'ai' | 'stats').
+    Как обычная поддержка — без «размышлений» модели (reasoning='none'): у Gemini 2.5 они съедают лимит токенов
+    и ответ приходит пустым. Не вышло — вторая попытка с урезанным досье и без истории."""
     if not support.AI_ENABLED:
         return fallback(kind, d) + " (ИИ сейчас выключен — ответ по цифрам.)", "stats"
-    try:
-        text = _clean_md(support.ai_complete(msgs, temperature=0.4, max_tokens=1500, reasoning="low"))
-        if not text:
-            raise support.AIError("empty")
-        return text[:3500], "ai"
-    except support.AIError as e:
-        log.warning("askai AI failed: %s", e)
-        return "ИИ сейчас недоступен, коротко по цифрам. " + fallback(kind, d), "stats"
+    errors = []
+    for attempt in (_messages(kind, d, history, question), _messages(kind, _lite(d), [], question)):
+        try:
+            text = _clean_md(support.ai_complete(attempt, temperature=0.4, max_tokens=AI_MAX_TOKENS, reasoning="none"))
+            if text:
+                return text[:3500], "ai"
+            errors.append("пустой ответ")
+        except support.AIError as e:
+            errors.append(str(e))
+            if "не задан" in str(e):
+                break
+    err = " | ".join(errors)[:600]
+    log.warning("askai AI failed: %s", err)
+    out = "ИИ сейчас недоступен, коротко по цифрам. " + fallback(kind, d)
+    if is_admin:
+        out += f"\n\n(Для админа — причина: {err})"
+    return out, "stats"
 
 
 # ------------------------------------------------------------------ обращение поддержки
@@ -809,7 +836,7 @@ def ask(user, body):
     cached = text is not None
     source = "ai"
     if not cached:
-        text, source = ai_reply(kind, label, d, hist, question)
+        text, source = ai_reply(kind, label, d, hist, question, is_admin=uid in core.ctx.admin_ids)
         if key and source == "ai":
             _cache_put(key, text)
     with db() as conn:
