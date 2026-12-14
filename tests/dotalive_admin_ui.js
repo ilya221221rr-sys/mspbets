@@ -45,7 +45,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     beforeParse(w) {
       w.fetch = (u, o) => {
         if (/admin\/oddsprobe\/send/.test(String(u))) { w.__sent = (w.__sent || 0) + 1; return Promise.resolve(new Response('{"ok":true,"bytes":1234}', { status: 200, headers: { 'Content-Type': 'application/json' } })); }
-        if (/admin\/oddsprobe/.test(String(u))) return Promise.resolve(new Response(JSON.stringify({ region: 'frankfurt', results: [
+        if (/admin\/oddsprobe/.test(String(u))) return sleep(1500).then(() => new Response(JSON.stringify({ region: 'frankfurt', results: [
           { name: 'Fonbet (line01)', ok: true, status: 200, ms: 140, bytes: 812345, dota: 12, snippet: '{"name":"Dota 2. PGL"}' },
           { name: '1xBet (live)', ok: false, status: 200, ms: 90, bytes: 900, dota: 0, note: 'похоже на блокировку / капчу', snippet: 'Access denied' },
           { name: 'Pinnacle', ok: false, status: null, ms: 10000, bytes: 0, dota: 0, error: 'ReadTimeout: timed out', snippet: '' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
@@ -68,7 +68,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   console.log('\n== Админ: проверка источников кэфов');
   const btn = d.querySelector('[data-action="dl-probe"]');
   check('у админа есть кнопка «Проверить источники кэфов»', !!btn);
-  btn.click(); await sleep(400);
+  btn.click(); await sleep(300);
+  // Пока сервер опрашивает сайты (до ~20 с), список матчей перерисовывается (каждые 15 с) — результат не должен теряться
+  await M.showTab('dotalive'); await sleep(300);
+  check('во время проверки и перерисовки списка — индикатор «Сервер опрашивает сайты»', /опрашивает сайты/.test(d.body.textContent));
+  await sleep(1600);
   const pr = $('dl-probe');
   check('результаты: 3 источника, Fonbet ✅, 1xBet ⚠️ с пометкой, Pinnacle ❌ с ошибкой', pr.querySelectorAll('.dl-pr').length === 3 && pr.querySelectorAll('.dl-pr.ok').length === 1
     && /⚠️ 1xBet/.test(pr.textContent) && /блокировку/.test(pr.textContent) && /❌ Pinnacle/.test(pr.textContent) && /ReadTimeout/.test(pr.textContent), pr.textContent.replace(/\s+/g, ' '));
@@ -76,6 +80,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   pr.querySelector('[data-action="dl-probe-send"]').click(); await sleep(400);
   check('«Прислать файлом» → запрос на сервер и сообщение «Файл отправлен»', w.__sent === 1 && /Файл отправлен/.test(d.body.textContent));
   pr.querySelector('[data-action="dl-probe-copy"]').click(); await sleep(400);
+  await M.showTab('dotalive'); await sleep(500);
+  check('после перерисовки списка результат и поле копирования на месте', $('dl-probe') && $('dl-probe').querySelectorAll('.dl-pr').length === 3 && !!d.querySelector('#dl-probe-txt textarea'));
   const ta = d.querySelector('#dl-probe-txt textarea');
   let pj = null; try { pj = JSON.parse(ta && ta.value); } catch (_) {}
   check('«Скопировать текстом» → поле с полным JSON для ручного копирования (буфер в jsdom недоступен)', pj && pj.region === 'frankfurt' && pj.results.length === 3 && /вручную/.test(d.body.textContent), ta && ta.value.slice(0, 80));

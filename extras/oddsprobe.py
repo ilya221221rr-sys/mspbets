@@ -167,10 +167,14 @@ def oddsprobe(request: Request):
         raise HTTPException(429, "Проверка уже идёт")
     try:
         _last["t"] = time.time()
+        geo = {}
+        gt = threading.Thread(target=lambda: geo.update(v=server_geo()), daemon=True)  # параллельно с опросом сайтов
+        gt.start()
         res = run_probe()
+        gt.join(8)
     finally:
         _busy.release()
-    out = {"results": res, "region": os.getenv("RENDER_REGION") or server_geo(), "at": core.now_iso()}
+    out = {"results": res, "region": os.getenv("RENDER_REGION") or geo.get("v"), "at": core.now_iso()}
     _last["result"] = out
     return out
 
