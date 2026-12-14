@@ -1,0 +1,86 @@
+/* ==========================================================
+   MSPBETS — дизайнерская карточка ставки (web/betcard.js). Всё под #bet-card.bc-x / .bc-*
+   ========================================================== */
+#bet-card.bc-x { position: relative; background: linear-gradient(180deg, var(--surface) 0%, var(--bg-2) 100%);
+  border: 1px solid transparent; background-clip: padding-box; }
+#bet-card.bc-x::after { content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(160deg, rgba(124, 92, 255, .75), rgba(34, 211, 238, .25) 45%, rgba(255, 255, 255, .06) 70%, rgba(255, 201, 60, .45));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+
+/* шапка: свечения и тонкая сетка */
+#bet-card.bc-x .bet-banner { position: relative; overflow: hidden; isolation: isolate; }
+#bet-card.bc-x .bet-banner::before { content: ''; position: absolute; inset: 0; z-index: -2; pointer-events: none;
+  background: radial-gradient(120% 90% at 100% 0%, rgba(255, 255, 255, .22), transparent 55%),
+              radial-gradient(80% 80% at 0% 100%, rgba(0, 0, 0, .35), transparent 60%),
+              repeating-linear-gradient(135deg, rgba(255, 255, 255, .045) 0 2px, transparent 2px 12px); }
+#bet-card.bc-x .bet-status { backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid rgba(255, 255, 255, .18); }
+
+/* арт по виду спорта */
+#bet-card.bc-art-on .bet-banner { text-align: left; min-height: 132px; padding: 18px 18px 16px; }
+#bet-card.bc-art-on .bet-logo { margin: 0 0 6px; }
+#bet-card.bc-art-on .bet-banner::after { content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .28) 0%, rgba(0, 0, 0, .05) 45%, transparent 60%); }
+.bc-art { position: absolute; z-index: -1; pointer-events: none; user-select: none; object-fit: contain;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, .55)); animation: bc-float 6s ease-in-out infinite; }
+.bc-art.football { right: -16px; top: -14px; height: 170px; }
+.bc-art.cs2 { right: -34px; top: 18px; width: 255px; transform: rotate(-9deg); animation-name: bc-float-r; }
+.bc-art.dota { right: -18px; bottom: -6px; height: 158px; }
+@keyframes bc-float { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+@keyframes bc-float-r { 0%, 100% { translate: 0 0; } 50% { translate: -4px -4px; } }
+@media (prefers-reduced-motion: reduce) { .bc-art { animation: none; } }
+
+/* «билет»: перфорация между шапкой и телом */
+#bet-card.bc-x .bet-body { position: relative; border-top: 2px dashed rgba(255, 255, 255, .12); }
+#bet-card.bc-x .bet-body::before, #bet-card.bc-x .bet-body::after { content: ''; position: absolute; top: -11px; width: 20px; height: 20px;
+  border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line-2); }
+#bet-card.bc-x .bet-body::before { left: -11px; }
+#bet-card.bc-x .bet-body::after { right: -11px; }
+#bet-card.bc-x .bet-sport { display: table; margin: 0 auto; padding: 4px 11px; border-radius: 999px; background: rgba(124, 92, 255, .12);
+  border: 1px solid rgba(124, 92, 255, .3); color: #c9bcff; }
+#bet-card.bc-x .bet-grid > div { background: linear-gradient(160deg, var(--surface-2), var(--bg-2)); border-color: var(--line-2); position: relative; overflow: hidden; }
+#bet-card.bc-x .bet-grid > div:nth-child(3) { border-color: rgba(34, 211, 238, .35); }
+#bet-card.bc-x .bet-grid > div:nth-child(3) b { color: var(--primary-2); }
+#bet-card.bc-x .bet-grid > div:nth-child(4) { border-color: rgba(46, 229, 157, .3); }
+#bet-card.bc-x .bet-grid > div:nth-child(4) b { color: var(--win); }
+#bet-card.bc-x .bet-foot { letter-spacing: .02em; }
+
+/* live: движение кэфов */
+.bc-move { margin-top: 12px; padding: 12px; border-radius: var(--r-md); background: linear-gradient(160deg, rgba(255, 93, 122, .08), rgba(124, 92, 255, .07));
+  border: 1px solid rgba(255, 93, 122, .28); }
+.bc-mv-head { display: flex; align-items: center; gap: 8px; }
+.bc-live { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; background: rgba(255, 93, 122, .18);
+  color: var(--lose); font-size: 10.5px; font-weight: 900; letter-spacing: .08em; }
+.bc-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--lose); box-shadow: 0 0 0 0 rgba(255, 93, 122, .7); animation: bc-pulse 1.4s infinite; }
+@keyframes bc-pulse { 70% { box-shadow: 0 0 0 7px rgba(255, 93, 122, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 93, 122, 0); } }
+.bc-mv-title { font-weight: 800; font-size: 13.5px; }
+.bc-mv-score { margin: 6px 0 2px; font-size: 12px; color: var(--muted); }
+.bc-mv-score b { color: var(--text); }
+.bc-mv-my { margin: 8px 0 2px; padding: 8px 10px; border-radius: var(--r-sm); font-size: 12.5px; line-height: 1.35; }
+.bc-mv-my.down { background: rgba(46, 229, 157, .1); border: 1px solid rgba(46, 229, 157, .3); }
+.bc-mv-my.up { background: rgba(255, 93, 122, .1); border: 1px solid rgba(255, 93, 122, .3); }
+.bc-mv-my.same { background: rgba(255, 255, 255, .04); border: 1px solid var(--line-2); }
+.bc-mv-mk { margin-top: 10px; }
+.bc-mv-mk.closed { opacity: .7; }
+.bc-mv-t { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; font-size: 12px; font-weight: 800; }
+.bc-mv-t small { color: var(--muted); font-weight: 600; font-size: 10.5px; }
+.bc-mv-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; font-size: 13px; }
+.bc-mv-row + .bc-mv-row { margin-top: 3px; }
+.bc-mv-row.mine { background: rgba(255, 201, 60, .08); box-shadow: inset 0 0 0 1px rgba(255, 201, 60, .3); }
+.bc-mv-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.bc-star { font-style: normal; color: var(--gold); margin-right: 4px; }
+.bc-mv-o { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.bc-mv-o s { color: var(--muted); font-size: 12px; }
+.bc-arr { color: var(--muted); font-size: 11px; }
+.bc-mv-o b { font-family: var(--font-display); font-size: 14px; }
+.bc-mv-o em { font-style: normal; font-size: 11px; font-weight: 800; padding: 1px 5px; border-radius: 6px; }
+.bc-mv-o em.down { color: var(--win); background: rgba(46, 229, 157, .12); }
+.bc-mv-o em.up { color: var(--lose); background: rgba(255, 93, 122, .12); }
+.bc-mv-o em.same { color: var(--muted); }
+.bc-mv-row.down .bc-mv-o b { color: var(--win); }
+.bc-mv-row.up .bc-mv-o b { color: var(--lose); }
+.bc-mv-bar { position: relative; height: 16px; margin-top: 6px; border-radius: 999px; overflow: hidden; background: rgba(255, 93, 122, .25);
+  display: flex; justify-content: space-between; align-items: center; font-size: 10px; font-weight: 800; }
+.bc-mv-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #7C5CFF, #22D3EE); transition: width .6s ease; }
+.bc-mv-bar span { position: relative; padding: 0 7px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.bc-mv-cl { margin-top: 4px; font-size: 11px; color: var(--warn); }
+.bc-mv-note { margin-top: 8px; font-size: 10.5px; color: var(--muted); }
