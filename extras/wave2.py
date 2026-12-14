@@ -111,11 +111,14 @@ def sync(request: Request, body: dict = None):
 # Фоновая сверка
 # --------------------------------------------------------------------------
 _STAKE_SQL = (("pred:", "SELECT points FROM predictions WHERE id=?"), ("bet:", "SELECT amount FROM bets WHERE id=?"),
-              ("mbet:", "SELECT amount FROM market_bets WHERE id=?"), ("mx:", "SELECT amount FROM mx_bets WHERE id=?"))
+              ("mbet:", "SELECT amount FROM market_bets WHERE id=?"), ("mx:", "SELECT amount FROM mx_bets WHERE id=?"),
+              # live-ставки Dota 2 / CS2 и доп. рынки киберспорта
+              ("dlb:", "SELECT amount FROM dota_live_bets WHERE id=?"), ("clb:", "SELECT amount FROM cs_live_bets WHERE id=?"),
+              ("esm:", "SELECT amount FROM esm_bets WHERE id=?"))
 
 
 def _win_stake(conn, ref):
-    """Сумма ставки по ссылке записи «выигрыш» (одинар, старый экспресс, рынок, экспресс+)."""
+    """Сумма ставки по ссылке записи «выигрыш» (одинар, старый экспресс, рынок, экспресс+, live, доп. рынки киберспорта)."""
     for pre, q in _STAKE_SQL:
         if ref.startswith(pre):
             try:
