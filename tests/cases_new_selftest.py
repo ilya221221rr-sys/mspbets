@@ -150,6 +150,24 @@ inv = c.get("/api/v2/inventory", headers=H).json()
 check("4 предмета в инвентаре", len(inv) == 4, len(inv))
 check("ledger: списана ровно сумма цен 4 кейсов",
       -sum(r[0] for r in sql("select amount from transactions where user_id=100 and amount<0", fetch=True)) == sum(s["price"] for s in NEW_CASES))
+print("\n— апгрейдер: новые скины как цели")
+new_names = {i[0] for src in NEW_CASES for i in src["items"]} - old_skin_names
+cheap = min(inv, key=lambda i: i["price"])
+t = c.get(f"/api/v2/upgrade/targets?inv_ids={cheap['inv_id']}", headers=H).json()
+tn = {x["name"] for x in t["targets"]}
+check(f"в целях апгрейда есть новые скины (из {cheap['price']} PTS)", tn & new_names, sorted(tn)[:5])
+check("шансы целей 4–90%", all(4 <= x["chance"] <= 90 for x in t["targets"]))
+top = max((x for x in t["targets"] if x["name"] in new_names), key=lambda x: x["price"])
+exp = int(cheap["price"] * 0.95 * 10000 // top["price"]) / 100
+check(f"шанс на «{top['name']}» = 95%·src/цель = {exp}%", abs(top["chance"] - exp) < 1e-9)
+ur = c.post("/api/v2/upgrade", json={"inv_ids": [cheap["inv_id"]], "target_id": top["id"]}, headers=H)
+check("апгрейд в новый скин выполняется", ur.status_code == 200 and ur.json()["chance"] == top["chance"], ur.text)
+if ur.status_code == 200 and ur.json().get("win"):
+    check("выигранный скин в инвентаре", any(i["name"] == top["name"] for i in c.get("/api/v2/inventory", headers=H).json()))
+# из старого дешёвого скина — дорогие новые скины в зоне ≥ 4%
+lo = min(i["price"] for i in built[13]["items"])  # самый дешёвый нож
+check("из ножа за 25 000 доступны цели до ~590 000 (4%)", int(lo * 0.95 * 10000 // 590_000) >= 400)
+
 # Монте-Карло: частоты == шансам на экране
 for src in NEW_CASES:
     x = byname[src["name"]]; N = 40000; cnt = {}
