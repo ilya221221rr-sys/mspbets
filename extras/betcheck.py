@@ -9,6 +9,9 @@ extras/betcheck.py — 🔎 «Разбор ставки» для админа: �
   * все ставки на матч (live CS2 / Dota 2, доп. рынки) и вердикт по PandaScore для ставок на карту / матч.
 Исправление — только в пользу игрока (проигрыш → выигрыш / возврат, возврат → выигрыш): доплата записью журнала
 и сообщение игроку. Списать ошибочно выплаченное — обычной админской формой «Списать баллы».
+
+Ещё report_rows() — новые виды ставок для админского «Отчёта по ставкам» (app.py admin_bets_report): live CS2,
+live Dota 2, доп. рынки киберспорта, рынки футбола и «Экспресс+» — в том же формате, что ординары и экспрессы.
 """
 import logging
 import time
@@ -64,9 +67,33 @@ def search(request: Request, q: str = ""):
     return {"events": out}
 
 
-def _panda(ext):
-    from . import cslive
-    return cslive.panda_detail(ext)
+def panda_detail(ext_id):
+    """Матч PandaScore подробно: {opponents: [{id, name}], status, winner: 'home'/'away'/None, bo, maps: {n: 'home'/'away'},
+    games: [{n, status, winner}], complete: карты сходятся с итогом матча}. Первый соперник = хозяин ленты. None — не матч PandaScore."""
+    from . import feed
+    if not feed.PANDA_TOKEN or not str(ext_id or "").startswith("ps:"):
+        return None
+    m = feed._panda(f"/matches/{str(ext_id).rsplit(':', 1)[-1]}")
+    opp = [o["opponent"] for o in m.get("opponents", []) if o.get("opponent")]
+    ids = [o.get("id") for o in opp]
+    side = lambda tid: ("home" if tid == ids[0] else "away") if len(ids) == 2 and tid in ids else None
+    maps, games = {}, []
+    for gm in sorted(m.get("games") or [], key=lambda g: g.get("position") or 0):
+        w = side((gm.get("winner") or {}).get("id"))
+        games.append({"n": gm.get("position"), "status": gm.get("status"), "winner": w})
+        if gm.get("status") == "finished" and w and gm.get("position"):
+            maps[int(gm["position"])] = w
+    bo = int(m.get("number_of_games") or 0)
+    winner = side(m.get("winner_id"))
+    need = (bo + 1) // 2 if bo else 0
+    won = {s: sum(1 for v in maps.values() if v == s) for s in ("home", "away")}
+    complete = bool(m.get("status") == "finished" and winner and need and won[winner] == need
+                    and won["home" if winner == "away" else "away"] < need and sorted(maps) == list(range(1, len(maps) + 1)))
+    return {"opponents": [{"id": o.get("id"), "name": o.get("name")} for o in opp], "status": m.get("status"), "winner": winner,
+            "bo": bo, "maps": maps, "games": games, "complete": complete}
+
+
+_panda = panda_detail
 
 
 def _expect(kind, b, ev, panda):
@@ -98,7 +125,6 @@ def event(eid: int, request: Request, fresh: int = 0):
             if _has(conn, tbl):
                 maps += [{"map_no": r[0], "winner": r[1], "source": r[2], "at": r[3], "table": tbl}
                          for r in all_(conn, f"SELECT map_no, winner, source, created_at FROM {tbl} WHERE event_id=? ORDER BY map_no", (eid,))]
-        check = one(conn, "SELECT checked_at, status, fixed, note FROM cs_map_checks WHERE event_id=?", (eid,)) if _has(conn, "cs_map_checks") else None
         bets = []
         for kind, (tbl, _, title) in KINDS.items():
             if not _has(conn, tbl):
@@ -130,8 +156,7 @@ def event(eid: int, request: Request, fresh: int = 0):
         b["user"] = names.get(b["user_id"], str(b["user_id"]))
         b["expect"] = _expect(b["kind"], b, ev, panda)
         b["mismatch"] = bool(b["expect"] and b["status"] in RESULTS and b["expect"] != b["status"])
-    return {"event": ev, "fonbet": fon, "maps": maps, "panda": panda, "panda_error": perr, "bets": bets,
-            "check": dict(zip(("at", "status", "fixed", "note"), check)) if check else None}
+    return {"event": ev, "fonbet": fon, "maps": maps, "panda": panda, "panda_error": perr, "bets": bets}
 
 
 @router.post("/fix")
@@ -166,3 +191,45 @@ def fix(request: Request, body: dict = Body(...)):
                                            f"Итог исправлен: <b>{RESULTS[result]}</b>, <b>+{money(delta)} PTS</b> на балансе")])
     log.info("betcheck: админ %s пересчитал %s #%s: %s → %s (+%s)", admin, kind, bid, status, result, delta)
     return {"ok": True, "message": f"Готово: {RESULTS[result]}, игроку +{money(delta)} PTS", "delta": delta}
+
+
+# ------------------------------- «Отчёт по ставкам» в админке -------------------------------
+REPORT_STATUS = {"refund": "void"}   # app.js подписывает «void» как «Возврат»
+
+
+def report_rows(conn, limit=50):
+    """Новые виды ставок для app.py admin_bets_report: [{id, user, event, choice, points, odds, status, time, type}].
+    Каждая таблица — не больше limit последних ставок (общий список всё равно режется до 50)."""
+    out = []
+
+    def name(fn, un):
+        return fn or un or "Без имени"
+
+    def add(rows, typ):
+        for r in rows:
+            bid, fn, un, title, label, amount, odds, status, created, extra = r
+            out.append({"id": bid, "user": name(fn, un), "event": f"{title or '—'} · {label}", "choice": label, "points": amount,
+                        "odds": round(float(odds or 0), 2), "status": REPORT_STATUS.get(status, status), "time": created,
+                        "type": typ(extra) if callable(typ) else typ})
+
+    sql = """SELECT b.id, u.first_name, u.username, e.title, b.label, b.amount, b.odds, b.status, b.created_at, {extra}
+             FROM {tbl} b JOIN users u ON u.user_id=b.user_id LEFT JOIN events e ON e.id=b.event_id ORDER BY b.id DESC LIMIT ?"""
+    if _has(conn, "cs_live_bets"):
+        add(conn.execute(sql.format(tbl="cs_live_bets", extra="b.market"), (limit,)).fetchall(), "Live CS2")
+    if _has(conn, "dota_live_bets"):
+        add(conn.execute(sql.format(tbl="dota_live_bets", extra="b.market"), (limit,)).fetchall(), "Live Dota 2")
+    if _has(conn, "esm_bets"):
+        add(conn.execute(sql.format(tbl="esm_bets", extra="b.sport || '|' || b.phase"), (limit,)).fetchall(),
+            lambda x: f"Доп. рынок {str(x).split('|')[0]}" + (" · live" if str(x).endswith("|live") else ""))
+    if _has(conn, "market_bets"):
+        add(conn.execute(sql.format(tbl="market_bets", extra="b.market"), (limit,)).fetchall(), "Рынок")
+    if _has(conn, "mx_bets"):
+        for bid, fn, un, amount, odds, status, created in conn.execute(
+                """SELECT b.id, u.first_name, u.username, b.amount, b.total_odds, b.status, b.created_at
+                   FROM mx_bets b JOIN users u ON u.user_id=b.user_id ORDER BY b.id DESC LIMIT ?""", (limit,)).fetchall():
+            legs = conn.execute("SELECT e.title, l.label FROM mx_legs l LEFT JOIN events e ON e.id=l.event_id WHERE l.bet_id=? ORDER BY l.id",
+                                (bid,)).fetchall()
+            out.append({"id": bid, "user": name(fn, un), "event": "; ".join(f"{t or '—'} ({lb})" for t, lb in legs) or "—",
+                        "choice": "Экспресс+", "points": amount, "odds": round(float(odds or 0), 2),
+                        "status": REPORT_STATUS.get(status, status), "time": created, "type": "Экспресс+"})
+    return out

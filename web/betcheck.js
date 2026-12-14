@@ -61,14 +61,13 @@
         <div class="bck-st"><span>${ST[b.status] || esc(b.status)}${b.payout ? ' · ' + fmt(b.payout) : ''}</span>${b.expect ? `<small>по PandaScore: ${ST[b.expect] || b.expect}${b.mismatch ? ' ⚠️' : ' ✓'}</small>` : ''}</div>
         ${btns ? `<div class="bck-btns">${btns}</div>` : ''}</div>`;
     }).join('') || '<div class="empty">Ставок на матч нет</div>';
-    const chk = d.check ? `<div class="bck-src"><b>Автосверка карт</b> · ${esc(d.check.status)}${d.check.fixed ? ` · доплачено ставок: ${d.check.fixed}` : ''}${d.check.note ? ' · ' + esc(d.check.note) : ''}</div>` : '';
     $('bck-out').innerHTML = `<button type="button" class="bck-back" data-action="bck-search">← К списку</button>
       <div class="bck-head"><b>${esc(ev.title)}</b><small>${esc(ev.sport)} · ${esc(ev.status)}${ev.result ? ' · итог ' + esc(ev.result) : ''} · хозяин ленты: ${esc(ev.home)}</small>
         <button type="button" class="chip" data-action="bck-open" data-id="${ev.id}" data-fresh="1">↻ Обновить с PandaScore</button></div>
       ${diff.length ? `<div class="bck-warn">⚠️ Итог карт по линии расходится с PandaScore: ${diff.map((m) => `карта ${m.map_no}`).join(', ')}</div>` : ''}
       <div class="bck-sub">Итоги карт по линии (как считали ставки)</div>
       ${mapsTbl ? `<table class="bck-t">${mapsTbl}</table>` : '<small class="bck-hint">Нет записей</small>'}
-      ${panda}${fon}${chk}
+      ${panda}${fon}
       <div class="bck-sub">Ставки на матч</div>${bets}`;
   }
 

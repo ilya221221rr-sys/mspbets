@@ -1,10 +1,7 @@
 """
-Самопроверка исправлений расчёта live-ставок (случай «Magic — WBT Academy»):
-  * академия / второй / женский состав ≠ основной (dotalive.same_team), неоднозначная пара в линии Fonbet не привязывается;
-  * победа на карте — только если новый счёт в линии продержался (мигнувший счёт не засчитывается) — CS2 и Dota 2;
-  * автосверка карт CS2 с PandaScore после матча: ошибочно проигранные доплачиваются, ошибочно выигранные — админу;
-  * админский «🔎 Разбор ставки»: поиск, источники, вердикт, пересчёт только в пользу игрока.
-    python tests/livefix_selftest.py
+Самопроверка 🔎 «Разбора ставки» (extras/betcheck.py): поиск матча, источники расчёта (линия, PandaScore), вердикт по ставкам,
+пересчёт только в пользу игрока; новые виды ставок в админском «Отчёте по ставкам».
+    python tests/betcheck_selftest.py
 """
 import hashlib
 import hmac
@@ -21,13 +18,11 @@ sys.path.insert(0, ROOT); os.chdir(ROOT)
 DB = os.path.join(tempfile.mkdtemp(), "db.db")
 os.environ.update(BOT_TOKEN="123456:TESTTOKEN", TURSO_DATABASE_URL="x", TURSO_AUTH_TOKEN="y", ADMIN_IDS="1", FEED_ENABLED="0", PLUS_BG="0",
                   PANDASCORE_TOKEN="test", DOTABET_SOURCE="model")
-os.environ.pop("LIVE_MAP_CONFIRM_S", None)
 import libsql
 _real = libsql.connect
 libsql.connect = lambda *a, **k: _real(DB)
 import app as A
-from extras import core, cslive, dotabet, feed, fonodds
-from extras.dotalive import same_team
+from extras import core, feed
 from fastapi.testclient import TestClient
 
 core.ctx.bot = None
@@ -60,39 +55,6 @@ def sql(q, args=(), fetch=False):
     finally:
         conn.close()
 
-
-print("\n== Команды: академия ≠ основной состав")
-for a, b, exp in [("WBT", "WBT Academy", False), ("Magic", "Magic Academy", False), ("NAVI", "NAVI Junior", False), ("Vitality", "Vitality.Bee", False),
-                  ("MOUZ", "MOUZ NXT", False), ("Spirit", "Spirit 2", False), ("Imperial", "Imperial Fe", False), ("Astralis", "Astralis Talent", False),
-                  ("WBT", "WBT.A", False), ("Team Spirit", "Spirit", True), ("FaZe Clan", "FaZe", True), ("Tundra Esports", "Tundra", True),
-                  ("Falcons", "Team Falcons", True), ("Virtus.pro", "Virtus pro", True), ("WBT Academy", "WBT Academy", True), ("G2 Esports", "G2", True)]:
-    check(f"«{a}» {'=' if exp else '≠'} «{b}»", same_team(a, b) == exp)
-
-print("\n== Пара в линии Fonbet")
-mk = lambda fid, t1, t2: {"fid": fid, "t1": t1, "t2": t2, "children": {}}
-line = [mk(11, "Magic", "WBT"), mk(12, "WBT Academy", "Magic"), mk(13, "Aurora", "Nemiga")]
-m, sw = fonodds.pair({"home": "Magic", "away": "WBT Academy"}, line)
-check("«Magic — WBT Academy» → матч академии (12), команды перевёрнуты", m and m["fid"] == 12 and sw is True, (m, sw))
-m, sw = fonodds.pair({"home": "Magic", "away": "WBT"}, line)
-check("«Magic — WBT» → матч основного состава (11), не академии", m and m["fid"] == 11 and sw is False, (m, sw))
-m, sw = fonodds.pair({"home": "Team Magic", "away": "WBT Esports"}, [mk(21, "Magic", "WBT"), mk(22, "Magic Gaming", "WBT")])
-check("два одинаково похожих матча — не привязываем (лучше без линии, чем по чужому)", m is None, m)
-m, sw = fonodds.pair({"home": "Aurora Gaming", "away": "Nemiga"}, line)
-check("обычный случай: «Aurora Gaming» ~ «Aurora»", m and m["fid"] == 13 and sw is False)
-
-print("\n== Счёт карт должен продержаться")
-P, Q = {}, {}
-T = 1000.0
-check("первый снимок 0:0 — базовый", cslive.track_series(P, Q, 1, (0, 0), T, 20) is None and P[1] == (0, 0))
-check("мигнул 1:0 — пока не засчитываем", cslive.track_series(P, Q, 1, (1, 0), T + 1, 20) is None)
-check("через 10 с вернулся 0:0 — карту не засчитали, база прежняя", cslive.track_series(P, Q, 1, (0, 0), T + 11, 20) is None and P[1] == (0, 0) and 1 not in Q)
-check("0:1 держится 10 с — ждём", cslive.track_series(P, Q, 1, (0, 1), T + 20, 20) is None and cslive.track_series(P, Q, 1, (0, 1), T + 30, 20) is None)
-check("0:1 держится 21 с — карта 1 за гостем", cslive.track_series(P, Q, 1, (0, 1), T + 41, 20) == (1, "away") and P[1] == (0, 1))
-cslive.track_series(P, Q, 1, (1, 2), T + 50, 20)
-check("скачок сразу на две карты — новый счёт принят без победителя", cslive.track_series(P, Q, 1, (1, 2), T + 71, 20) is None and P[1] == (1, 2))
-P2 = {1: (0, 0)}
-check("LIVE_MAP_CONFIRM_S=0 — сразу, как раньше", cslive.track_series(P2, {}, 1, (1, 0), T, 0) == (1, "home"))
-check("по умолчанию ждём 20 с", cslive.CONFIRM_S == 20)
 
 # ---------------------------------------------------------------- база
 c = TestClient(A.app)
@@ -128,22 +90,11 @@ def bal(uid):
     return sql("SELECT balance FROM users WHERE user_id=?", (uid,), fetch=True)[0][0]
 
 
-print("\n== Dota 2: мигнувший счёт в линии не засчитывает карту")
-ED = add_event("Team Spirit — Tundra", "Dota 2", now - timedelta(minutes=50), "ps:dota2:700", "closed", None)
-dotabet.track_fon_series(ED, {"status": "ok", "series": (0, 0), "swap": False})
-w1 = dotabet.track_fon_series(ED, {"status": "ok", "series": (1, 0), "swap": False})
-w2 = dotabet.track_fon_series(ED, {"status": "ok", "series": (0, 0), "swap": False})
-check("0:0 → 1:0 → 0:0 подряд: итога карты нет", w1 is None and w2 is None and not sql("SELECT 1 FROM dota_map_results WHERE event_id=?", (ED,), fetch=True))
-
 # ---------------------------------------------------------------- PandaScore: Magic 2:1 WBT Academy
 PS = {
     "555": {"status": "finished", "number_of_games": 3, "winner_id": 1, "opponents": [{"opponent": {"id": 1, "name": "Magic"}}, {"opponent": {"id": 2, "name": "WBT Academy"}}],
             "games": [{"position": 1, "status": "finished", "winner": {"id": 1}}, {"position": 2, "status": "finished", "winner": {"id": 2}},
                       {"position": 3, "status": "finished", "winner": {"id": 1}}]},
-    "556": {"status": "finished", "number_of_games": 3, "winner_id": 1, "opponents": [{"opponent": {"id": 1, "name": "A"}}, {"opponent": {"id": 2, "name": "B"}}],
-            "games": [{"position": 1, "status": "finished", "winner": {"id": 1}}]},          # неполные карты
-    "557": {"status": "finished", "number_of_games": 3, "winner_id": 2, "opponents": [{"opponent": {"id": 1, "name": "C"}}, {"opponent": {"id": 2, "name": "D"}}],
-            "games": []},
 }
 PCALLS = []
 
@@ -164,12 +115,9 @@ B_ = cs_bet(P2u, E, "map", "away", "WBT Academy", 1, 50_000, 2.0, "won", 100_000
 C_ = cs_bet(P1, E, "map", "away", "WBT Academy", 2, 30_000, 2.1, "won", 63_000)    # верно
 D_ = cs_bet(P1, E, "map", "home", "Magic", 2, 20_000, 1.7, "lost")               # верно
 M_ = cs_bet(P1, E, "match", "home", "Magic", 1, 10_000, 1.5, "won", 15_000)
-E2 = add_event("A — B", "CS2", now - timedelta(hours=5), "ps:csgo:556")
-cs_bet(P1, E2, "map", "home", "A", 2, 5_000, 2.0, "lost")
-E3 = add_event("C — D", "CS2", now - timedelta(hours=60), "ps:csgo:557", result="2")
-cs_bet(P1, E3, "map", "home", "C", 1, 5_000, 2.0, "lost")
+ED = add_event("Team Spirit — Tundra", "Dota 2", now - timedelta(minutes=50), "ps:dota2:700", "closed", None)
 
-print("\n== Разбор ставки (до автосверки)")
+print("\n== Разбор ставки")
 r = c.get("/api/v2/betcheck/search?q=magic", headers=HP)
 check("игроку разбор недоступен → 403", r.status_code == 403)
 r = c.get("/api/v2/betcheck/search?q=MAGIC wbt", headers=HA).json()
@@ -184,27 +132,6 @@ check("ставка на WBT (карта 1) — выигрыш, по PandaScore 
 check("верные ставки и ставка на матч — без пометки", not bets[C_]["mismatch"] and not bets[D_]["mismatch"] and bets[M_]["expect"] == "won" and not bets[M_]["mismatch"])
 check("итоги карт по линии видны с источником", [(m["map_no"], m["winner"], m["source"]) for m in d["maps"]] == [(1, "away", "fonbet"), (2, "away", "fonbet")])
 check("имя игрока в ставке", bets[A_]["user"] == f"@u{P1}")
-
-print("\n== Автосверка карт с PandaScore")
-b1, b2 = bal(P1), bal(P2u)
-n = cslive.reconcile()
-check("доплачена 1 ошибочно проигранная ставка", n == 1, n)
-check("ставка на Magic (карта 1) → выигрыш 190 000, баланс +190 000", sql("SELECT status, payout FROM cs_live_bets WHERE id=?", (A_,), fetch=True)[0] == ("won", 190_000)
-      and bal(P1) - b1 == 190_000, (bal(P1) - b1))
-check("ошибочный выигрыш WBT не списан (только админу)", sql("SELECT status FROM cs_live_bets WHERE id=?", (B_,), fetch=True)[0][0] == "won" and bal(P2u) == b2)
-check("верные ставки не тронуты", sql("SELECT status FROM cs_live_bets WHERE id IN (?,?) ORDER BY id", (C_, D_), fetch=True) == [("won",), ("lost",)])
-check("итог карты 1 исправлен (pandascore-fix), карта 3 добавлена",
-      sql("SELECT map_no, winner, source FROM cs_map_results WHERE event_id=? ORDER BY map_no", (E,), fetch=True)
-      == [(1, "home", "pandascore-fix"), (2, "away", "fonbet"), (3, "home", "pandascore")])
-check("в журнале — «Пересчёт live-ставки CS2 (сверка карт)»", sql("SELECT COUNT(*) FROM transactions WHERE user_id=? AND ref=? AND note LIKE 'Пересчёт live-ставки CS2%'",
-                                                                  (P1, f"clb:{A_}"), fetch=True)[0][0] == 1)
-chk = dict(zip(("status", "fixed", "note"), sql("SELECT status, fixed, note FROM cs_map_checks WHERE event_id=?", (E,), fetch=True)[0]))
-check("сверка записана: fixed, доплачено 1, ошибочно выиграно 1", chk["status"] == "fixed" and chk["fixed"] == 1 and "1" in (chk["note"] or ""), chk)
-check("неполные карты PandaScore (матч 4 ч назад) — не трогаем, ждём", not sql("SELECT 1 FROM cs_map_checks WHERE event_id=?", (E2,), fetch=True))
-check("нет карт и прошло > 48 ч — сверку прекращаем (nodata)", sql("SELECT status FROM cs_map_checks WHERE event_id=?", (E3,), fetch=True) == [("nodata",)])
-calls = len(PCALLS)
-check("повторная сверка: проверенные матчи не трогаем, недавний неполный — не раньше чем через 3 мин", cslive.reconcile() == 0 and len(PCALLS) == calls)
-check("баланс не задвоился", bal(P1) - b1 == 190_000)
 
 print("\n== Пересчёт админом (только в пользу игрока)")
 r = c.post("/api/v2/betcheck/fix", headers=HP, json={"kind": "cslive", "id": D_, "result": "won"})
@@ -232,8 +159,38 @@ check("нерассчитанную ставку пересчитать нель
 check("неизвестный вид / ставка → 400 / 404", c.post("/api/v2/betcheck/fix", headers=HA, json={"kind": "x", "id": 1, "result": "won"}).status_code == 400
       and c.post("/api/v2/betcheck/fix", headers=HA, json={"kind": "cslive", "id": 99999, "result": "won"}).status_code == 404)
 d = c.get(f"/api/v2/betcheck/event/{E}", headers=HA).json()
-check("после сверки в разборе: ставка Magic карта 1 — выигрыш ✓, автосверка видна", {b["id"]: b for b in d["bets"]}[A_]["mismatch"] is False and d["check"]["status"] == "fixed")
+b1 = bal(P1)
+r = c.post("/api/v2/betcheck/fix", headers=HA, json={"kind": "cslive", "id": A_, "result": "won"})
+check("ставка на Magic (карта 1): проигрыш → выигрыш, +190 000, запись в журнале", r.status_code == 200 and bal(P1) - b1 == 190_000
+      and sql("SELECT COUNT(*) FROM transactions WHERE ref=? AND note LIKE 'Пересчёт ставки%'", (f"clb:{A_}",), fetch=True)[0][0] == 1)
+check("ошибочный выигрыш WBT разбор сам не списывает", sql("SELECT status FROM cs_live_bets WHERE id=?", (B_,), fetch=True)[0][0] == "won")
+d = c.get(f"/api/v2/betcheck/event/{E}", headers=HA).json()
+check("в разборе ставка Magic карта 1 — выигрыш ✓, без пометки", {b["id"]: b for b in d["bets"]}[A_]["mismatch"] is False and "check" not in d)
 check("матч не найден → 404", c.get("/api/v2/betcheck/event/999999", headers=HA).status_code == 404)
+
+
+print("\n== Отчёт по ставкам: новые виды ставок")
+sql("""INSERT INTO market_bets (user_id, event_id, market, pick, label, amount, odds, status, payout, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+    (P1, E, "total", "over", "Тотал больше 2.5", 7_000, 1.85, "refund", 7_000, core.now_iso()))
+sql("INSERT INTO mx_bets (user_id, amount, total_odds, status, created_at) VALUES (?,?,?,?,?)", (P2u, 3_000, 4.2, "pending", core.now_iso()))
+mx = sql("SELECT MAX(id) FROM mx_bets", fetch=True)[0][0]
+sql("INSERT INTO mx_legs (bet_id, event_id, market, pick, label, odds) VALUES (?,?,?,?,?,?)", (mx, E, "1x2", "1", "П1", 2.0))
+sql("INSERT INTO mx_legs (bet_id, event_id, market, pick, label, odds) VALUES (?,?,?,?,?,?)", (mx, ED, "total", "over", "Тотал карт больше 2.5", 2.1))
+check("игроку отчёт закрыт", c.get("/api/admin/bets-report", headers=HP).status_code == 403)
+rep = c.get("/api/admin/bets-report", headers=HA).json()
+types = {}
+for x in rep:
+    types.setdefault(x["type"], []).append(x)
+check("в отчёте Live CS2 (5 ставок на матч Magic)", len(types.get("Live CS2", [])) == 5, list(types))
+check("в отчёте Live Dota 2", len(types.get("Live Dota 2", [])) == 1 and types["Live Dota 2"][0]["event"] == "Team Spirit — Tundra · Team Spirit — победа (карта 1)")
+check("в отчёте доп. рынок CS2 · live", [x["choice"] for x in types.get("Доп. рынок CS2 · live", [])] == ["Тотал карт больше 2.5"], list(types))
+check("рынок футбола: возврат подписан как void («Возврат» в app.js)", types.get("Рынок") and types["Рынок"][0]["status"] == "void")
+ex = (types.get("Экспресс+") or [{}])[0]
+check("экспресс+ с событиями ног", ex.get("event") == "Magic — WBT Academy (П1); Team Spirit — Tundra (Тотал карт больше 2.5)" and ex.get("odds") == 4.2, ex)
+live = next(x for x in types["Live CS2"] if x["id"] == A_)
+check("строка live: игрок, матч + исход (app.js показывает только event), выбор, сумма, кф, статус", live["user"] == "Игрок" and live["event"] == "Magic — WBT Academy · Magic — победа (карта 1)" and live["choice"] == "Magic — победа (карта 1)"
+      and live["points"] == 100_000 and live["odds"] == 1.9 and live["status"] == "won", live)
+check("отчёт по-прежнему не больше 50 строк и отсортирован по времени", len(rep) <= 50 and [x["time"] for x in rep] == sorted([x["time"] for x in rep], reverse=True))
 
 c.__exit__(None, None, None)
 print(f"\nИтог: {OK} ✓, {FAIL} ✗")

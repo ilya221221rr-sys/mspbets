@@ -759,6 +759,7 @@ def admin_bets_report(request: Request):
             "choice": "Экспресс", "points": r[3], "odds": r[4], "status": r[5], "time": r[6], "type": "Экспресс"
         })
     
+    report += extras.betcheck.report_rows(conn)  # live CS2 / Dota 2, доп. рынки, рынки, экспресс+ (extras/betcheck.py)
     conn.close()
     report.sort(key=lambda x: x["time"] or "", reverse=True)
     return report[:50]

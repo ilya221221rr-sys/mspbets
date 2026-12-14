@@ -1,5 +1,5 @@
 // UI-проверка (jsdom) 🔎 «Разбора ставки» в админ-панели: поиск матча, источники (линия, PandaScore), пометка расхождения,
-// пересчёт в пользу игрока. Запуск (свежая база): LOCAL_DB=/tmp/ui/B.db python tests/betcheck_serve.py,
+// пересчёт в пользу игрока, live-ставки в «Отчёте по ставкам». Запуск (свежая база): LOCAL_DB=/tmp/ui/B.db python tests/betcheck_serve.py,
 //   затем LOCAL_DB=/tmp/ui/B.db NODE_PATH=/tmp/ui/node_modules node tests/betcheck_ui.js
 const { JSDOM, VirtualConsole } = require('jsdom');
 const crypto = require('crypto');
@@ -100,6 +100,12 @@ c.commit(); print(json.dumps({'e': e, 'b': b}))`));
   check('кнопки «Засчитать» больше нет', !d.querySelector('.bck-bet [data-r="won"]'));
   d.querySelector('.bck-back').click();
   check('«← К списку» возвращает список', await until(() => d.querySelector('.bck-ev')));
+  console.log('\n== Отчёт по ставкам');
+  d.querySelector('[data-action="bets-report"]').click();
+  check('в отчёте есть live-ставка CS2 с исходом', await until(() => [...d.querySelectorAll('#bets-report-list .rep')].some((r) => /Live CS2/.test(r.textContent) && /Magic — WBT Academy · Magic — победа \(карта 1\)/.test(r.textContent))),
+    d.getElementById('bets-report-list').textContent.slice(0, 300));
+  const rep = [...d.querySelectorAll('#bets-report-list .rep')].find((r) => /Live CS2/.test(r.textContent));
+  check('строка: выигрыш, 100 000 PTS · кф 1.9', rep && rep.classList.contains('won') && /100\s000 PTS · кф 1\.9/.test(rep.textContent) && /Выиграл/.test(rep.textContent));
   w.close();
   check('без ошибок JS', errors.length === 0, errors.join('\n'));
   console.log(`\nИтог: ${okc} ✓, ${bad} ✗`);
