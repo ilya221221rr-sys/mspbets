@@ -3,7 +3,7 @@
    Баннер над лентой матчей → список идущих матчей Dota 2 ИЗ ЛЕНТЫ СТАВОК → экран матча:
    счёт, время, серия, преимущество по золоту (график), башни/бараки/Рошан, мини-карта с героями,
    пики и баны, таблица игроков (K/D/A, добивания, золото, уровень, предметы).
-   Экран матча обновляется с частотой кеша сервера (Steam — 5 с, OpenDota — 45 с), список — раз в 15 с,
+   Экран матча обновляется с частотой кеша сервера (Steam — 5 с, OpenDota — 45 с), список — раз в 5 с,
    баннер — раз в минуту; только пока экран открыт и приложение на переднем плане.
    app.js не трогаем: баннер вставляется в #matches, вкладка — через MSP.tabs.
    ========================================================== */
@@ -18,7 +18,7 @@
   if (!main || !matches) return;
 
   const CDN = 'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/';
-  const LIST_POLL = 15000, BANNER_POLL = 60000;
+  const LIST_POLL = 5000, BANNER_POLL = 60000;
   // экран матча: как часто обновляется кеш сервера (refresh из ответа: Steam 5 с, OpenDota 45 с), но не чаще 5 с
   const matchPoll = () => Math.max(5, Number((DL.game || {}).refresh) || 15) * 1000;
   const curPoll = () => (DL.view === 'match' ? matchPoll() : LIST_POLL);
@@ -115,7 +115,9 @@
     const src = d.source === 'steam' ? 'Steam' : d.source === 'opendota' ? 'OpenDota' : '—';
     const g = DL.view === 'match' && d.game ? d.game : null;
     const lag = g && g.delay ? `задержка данных ${delayTxt(g.delay)} (задаёт организатор турнира)` : 'задержку данных задаёт организатор турнира (обычно 2–15 мин)';
-    return `<div class="rtp-note">Данные: ${src} · ${lag} · обновление каждые ${Math.round(curPoll() / 1000)} с</div>`;
+    const fast = g && g.rt ? ' (+ быстрые данные realtime)' : '';
+    const age = g && g.data_age != null && !(DL.game || {}).ended ? ` · данные менялись ${g.data_age} с назад` : '';
+    return `<div class="rtp-note">Данные: ${src}${fast} · ${lag} · обновление каждые ${Math.round(curPoll() / 1000)} с${age}</div>`;
   }
   const delayTxt = (s) => (s < 90 ? `~${s} с` : `~${Math.round(s / 60)} мин`);
   // данные Steam идут с задержкой DotaTV, официальный стрим — почти без неё: честно предупреждаем
@@ -124,7 +126,7 @@
 
   // ---------- 🔧 проверка источников кэфов с сервера (только админ, extras/oddsprobe.py) ----------
   const isAdmin = () => !!(M.state && M.state.me && M.state.me.is_admin);
-  // Панель проверки — один постоянный DOM-узел: список матчей перерисовывается каждые 15 с, а проверка идёт до ~20 с,
+  // Панель проверки — один постоянный DOM-узел: список матчей перерисовывается каждые 5 с, а проверка идёт до ~20 с,
   // поэтому узел не пересоздаётся, а переносится в новую разметку (результат, поле копирования и выделение сохраняются).
   const probeBtn = () => (isAdmin() ? '<div id="dl-probe-slot"></div>' : '');
   function probeEl() {

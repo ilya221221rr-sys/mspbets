@@ -61,7 +61,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   console.log('\n== Баннер в ленте');
   const banner = d.querySelector('#matches .dl-banner');
-  check('баннер стоит над переключателем «Одинар/Экспресс»', !!banner && banner.nextElementSibling === d.querySelector('#matches .toolbar'));
+  const nxt = banner && banner.nextElementSibling;   // между ними может стоять блок «LIVE · CS2» (web/cslive.js)
+  check('баннер стоит над переключателем «Одинар/Экспресс»', !!banner && (nxt === d.querySelector('#matches .toolbar') || (nxt.id === 'cs-live' && nxt.nextElementSibling === d.querySelector('#matches .toolbar'))));
   check('баннер виден: «LIVE · Dota 2», 2 матча, топ-матч со счётом', banner && !banner.classList.contains('hidden') && /LIVE · Dota 2/.test(banner.textContent)
     && /2 матча из ленты идут прямо сейчас/.test(banner.textContent) && /Team Spirit\s*24:17\s*Gaimin Gladiators/.test(banner.textContent), banner && banner.textContent);
 
@@ -76,7 +77,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('карточка 1: время 31:xx, лига, BO3 и серия 1:0, счёт 24:17', /31:\d\d/.test(cards[0].textContent) && /BO3 · серия 1:0/.test(cards[0].textContent) && /24\s*:\s*17/.test(cards[0].querySelector('.dl-sc').textContent), cards[0].textContent.replace(/\s+/g, ' '));
   check('карточка 1: по 5 иконок героев и плашка преимущества', cards[0].querySelectorAll('.dl-heroes img.dl-hico').length === 10 && !!cards[0].querySelector('.dl-lead'));
   check('карточка 2: «Драфт», 3 выбранных героя из 10', /Драфт/.test(cards[1].textContent) && cards[1].querySelectorAll('img.dl-hico').length === 3);
-  check('подпись источника: Steam, задержку задаёт организатор, список — каждые 15 с', /Данные: Steam · задержку данных задаёт организатор турнира \(обычно 2–15 мин\) · обновление каждые 15 с/.test($('dl-body').textContent));
+  check('подпись источника: Steam, задержку задаёт организатор, список — каждые 5 с', /Данные: Steam · задержку данных задаёт организатор турнира \(обычно 2–15 мин\) · обновление каждые 5 с/.test($('dl-body').textContent));
   check('кнопки проверки источников кэфов у обычного игрока нет', !d.querySelector('[data-action="dl-probe"]'));
 
   console.log('\n== Матч');

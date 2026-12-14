@@ -1,5 +1,9 @@
 """
-extras/fonodds.py — live-кэфы Dota 2 с линии Fonbet для live-ставок (extras/dotabet.py).
+extras/fonodds.py — live-кэфы Dota 2 и CS2 с линии Fonbet для live-ставок (extras/dotabet.py, extras/cslive.py).
+
+Обе дисциплины ищутся в ОДНОЙ загрузке полной линии: каждый модуль регистрирует свои матчи ленты (update(..., kind=…)),
+пары подбираются только внутри своей дисциплины (у Team Spirit, Liquid, NaVi есть составы и в Dota, и в CS2).
+Счёт: eventMiscs корня матча — счёт по картам, eventMiscs события карты — раунды (CS2) идущей карты.
 
 Зачем: данные Steam/DotaTV отстают от трансляции на 2–15 минут, и модель по ним зритель стрима обыгрывает наверняка.
 Кэфы букмекера меняются по реальной игре, поэтому live-рынки считаются от них (и закрываются вместе с ними).
@@ -47,7 +51,10 @@ LINE_TIMEOUT, EVENT_TIMEOUT = 25, 5
 MAP_RE = re.compile(r"(\d+)\s*-?\s*я?\s*карт", re.I)
 
 _lock = threading.Lock()
-_disc = {"t": 0.0, "ok_t": 0.0, "busy": False, "err": None, "found": {}, "tried": set(), "dota_live": 0}
+_disc = {"t": 0.0, "ok_t": 0.0, "busy": False, "err": None, "found": {}, "tried": set(), "dota_live": 0, "cs_live": 0}
+_feeds = {}     # дисциплина ("dota" / "cs") → матчи ленты, для которых нужны пары (регистрирует update)
+SPORT_RE = {"dota": re.compile(r"\bdota\s*2", re.I),
+            "cs": re.compile(r"counter[-\s]?strike|^\s*cs\s*2\b|\bcs\s*2\s*[.:]", re.I)}
 _snap = {}      # fonbet root id → {"t", "ok_t", "err", "events", "factors", "blocks", "miscs"}
 _host = {"i": 0}
 _last_hdr = {}  # заголовки кеша последнего ответа — для диагностики
@@ -118,17 +125,22 @@ def parse_factors(payload):
     return out
 
 
-def dota_matches(line):
-    """Live/предстоящие матчи Dota 2 из полной линии: [{fid, t1, t2, live, children: {номер карты: id}}]."""
+def sport_matches(line, kind):
+    """Live/предстоящие матчи дисциплины (dota / cs) из полной линии:
+    [{fid, t1, t2, live, tour, children: {номер карты: id}}]."""
+    rx = SPORT_RE[kind]
     sports = {s.get("id"): s for s in line.get("sports") or [] if isinstance(s, dict)}
-    dota = {sid for sid, s in sports.items() if re.search(r"\bdota\s*2", str(s.get("name") or ""), re.I)}
+    ids = {sid: str(s.get("name") or "") for sid, s in sports.items() if rx.search(str(s.get("name") or ""))}
+    if kind == "cs":   # «Dota 2»/«Valorant» в названии CS-турнира не бывает, но и наоборот не берём лишнего
+        ids = {sid: n for sid, n in ids.items() if not SPORT_RE["dota"].search(n)}
     roots, kids = {}, {}
     for e in line.get("events") or []:
-        if not isinstance(e, dict) or e.get("sportId") not in dota:
+        if not isinstance(e, dict) or e.get("sportId") not in ids:
             continue
         if e.get("level") == 1 and e.get("team1") and e.get("team2"):
-            roots[e["id"]] = {"fid": e["id"], "t1": str(e["team1"]), "t2": str(e["team2"]),
-                              "live": e.get("place") == "live", "start": e.get("startTime"), "children": {}}
+            roots[e["id"]] = {"fid": e["id"], "t1": str(e["team1"]), "t2": str(e["team2"]), "kind": kind,
+                              "live": e.get("place") == "live", "start": e.get("startTime"), "children": {},
+                              "tour": ids.get(e.get("sportId"))}
         elif e.get("parentId"):
             n = map_no_of(e.get("name"))
             if n:
@@ -137,6 +149,11 @@ def dota_matches(line):
         if pid in roots:
             roots[pid]["children"] = ch
     return list(roots.values())
+
+
+def dota_matches(line):
+    """Live/предстоящие матчи Dota 2 из полной линии."""
+    return sport_matches(line, "dota")
 
 
 def pair(feed_ev, matches):
@@ -150,27 +167,39 @@ def pair(feed_ev, matches):
 
 
 # ------------------------------- поиск в полной линии -------------------------------
+def _by_kind(feed_events):
+    """Список матчей ленты (как раньше — только Dota) или {дисциплина: список}."""
+    return dict(feed_events) if isinstance(feed_events, dict) else {"dota": list(feed_events)}
+
+
 def discover(feed_events):
-    """Скачать полную линию и найти пары для событий ленты (синхронно; вызывается из фонового потока)."""
+    """Скачать полную линию и найти пары для событий ленты (синхронно; вызывается из фонового потока).
+    feed_events — список матчей Dota (как раньше) или {"dota": [...], "cs": [...]}: одна загрузка линии на все дисциплины."""
     t0 = time.time()
+    feeds = _by_kind(feed_events)
+    every = [ev for evs in feeds.values() for ev in evs]
     try:
         line, _ = _http_get("/events/listBase", {"lang": "ru", "scopeMarket": 1600}, LINE_TIMEOUT)
-        ms = dota_matches(line)
+        by_kind = {k: sport_matches(line, k) for k in SPORT_RE}
         del line
+        ms = by_kind["dota"]
         found = {}
-        for ev in feed_events:
-            m, swap = pair(ev, ms)
-            if m:
-                found[ev["id"]] = {**m, "swap": swap}
+        for kind, evs in feeds.items():
+            for ev in evs:
+                m, swap = pair(ev, by_kind.get(kind) or [])
+                if m:
+                    found[ev["id"]] = {**m, "swap": swap}
         with _lock:
             for eid, m in found.items():
                 old = _disc["found"].get(eid)
                 if old and old["fid"] == m["fid"]:
                     m["children"] = {**old["children"], **m["children"]}
                 _disc["found"][eid] = m
-            _disc["tried"] = {ev["id"] for ev in feed_events}
-            _disc.update(t=t0, ok_t=time.time(), err=None, dota_live=sum(1 for m in ms if m["live"]))
-        log.info("fonodds: линия за %.1f с, Dota live %s, пар с лентой %s", time.time() - t0, _disc["dota_live"], len(found))
+            _disc["tried"] = {ev["id"] for ev in every}
+            _disc.update(t=t0, ok_t=time.time(), err=None, dota_live=sum(1 for m in ms if m["live"]),
+                         cs_live=sum(1 for m in by_kind["cs"] if m["live"]))
+        log.info("fonodds: линия за %.1f с, Dota live %s, CS2 live %s, пар с лентой %s", time.time() - t0, _disc["dota_live"],
+                 _disc["cs_live"], len(found))
         return ms
     except Exception as e:
         with _lock:
@@ -184,10 +213,12 @@ def discover(feed_events):
 def _maybe_discover(feed_events, need_maps):
     """Запустить поиск в фоне, если есть непарные события ленты или неизвестные карты и прошёл DISC_TTL."""
     now = time.time()
+    feeds = _by_kind(feed_events)
+    every = [ev for evs in feeds.values() for ev in evs]
     with _lock:
         if _disc["busy"]:
             return
-        missing = [ev for ev in feed_events if ev["id"] not in _disc["found"]]
+        missing = [ev for ev in every if ev["id"] not in _disc["found"]]
         new_ev = any(ev["id"] not in _disc["tried"] for ev in missing)
         no_map = any(eid in _disc["found"] and n not in _disc["found"][eid]["children"] for eid, n in need_maps)
         due = now - _disc["t"] >= (DISC_TTL if not new_ev else 20)
@@ -195,7 +226,7 @@ def _maybe_discover(feed_events, need_maps):
             return
         _disc["busy"] = True
         _disc["t"] = now
-    threading.Thread(target=discover, args=(list(feed_events),), daemon=True).start()
+    threading.Thread(target=discover, args=(feeds,), daemon=True).start()
 
 
 # ------------------------------- опрос матча -------------------------------
@@ -237,6 +268,7 @@ def poll(fid, child=None):
                 evs.update({e["id"]: e for e in c.get("events") or [] if isinstance(e, dict) and "id" in e})
                 fac.update(parse_factors(c))
                 blk.update(parse_blocks(c))
+                misc.update({m["id"]: m for m in c.get("eventMiscs") or [] if isinstance(m, dict) and "id" in m})
             except Exception as e:
                 log.info("fonodds child %s: %s", child, e)
         pv = p.get("packetVersion")
@@ -263,9 +295,13 @@ def poll(fid, child=None):
     return s
 
 
-def update(feed_events, items, force=False):
-    """items: [(id события ленты, номер текущей карты)] — освежить снимки нужных матчей (параллельно, ≤ ~6 с)."""
-    _maybe_discover(feed_events, items)
+def update(feed_events, items, force=False, kind="dota"):
+    """items: [(id события ленты, номер текущей карты)] — освежить снимки нужных матчей (параллельно, ≤ ~6 с).
+    kind — чьи это матчи ленты (dota / cs): список запоминается, поиск в линии идёт сразу по всем дисциплинам."""
+    with _lock:
+        _feeds[kind] = list(feed_events)
+        feeds = {k: v for k, v in _feeds.items()}
+    _maybe_discover(feeds, items)
     jobs = []
     now = time.time()
     with _lock:
@@ -284,6 +320,13 @@ def update(feed_events, items, force=False):
     keep = {m["fid"] for eid, m in _disc["found"].items()}
     for fid in [f for f in _snap if f not in keep]:
         _snap.pop(fid, None)
+
+
+def _score(misc):
+    try:
+        return (int(misc["score1"]), int(misc["score2"])) if "score1" in misc and "score2" in misc else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _pick(s, eid):
@@ -325,9 +368,14 @@ def quote(eid, map_no, now=None):
                     m["children"][map_no] = child
                 break
     misc = s["miscs"].get(m["fid"]) or {}
-    series = (int(misc["score1"]), int(misc["score2"])) if "score1" in misc and "score2" in misc else None
+    series = _score(misc)
+    rounds = _score(s["miscs"].get(child) or {}) if child else None
+    maps = sorted({n for n in m["children"]} | {map_no_of(e.get("name")) for e in s["events"].values()
+                                                if e.get("parentId") == m["fid"] and map_no_of(e.get("name"))})
     return {"status": "ok", "swap": m["swap"], "fid": m["fid"], "match": _pick(s, m["fid"]),
             "map": _pick(s, child) if child else None, "series": series, "age": max(0.0, round(now - s["ok_t"], 1)),
+            "rounds": rounds, "live": (root or {}).get("place") == "live" if root else m.get("live"), "maps": maps,
+            "tour": m.get("tour"),
             "pv": s.get("pv"), "chg": round(now - s["chg_t"]) if s.get("chg_t") else None, "bust": _bust_on()}
 
 
@@ -341,7 +389,7 @@ def status():
                           "odds_changed_s_ago": round(now - s["chg_t"]) if s.get("chg_t") else None,
                           "polls": s.get("hist", [])[-15:]} for f, s in _snap.items()}
         return {"hosts": HOSTS, "line_age": round(now - _disc["ok_t"]) if _disc["ok_t"] else None, "line_err": _disc["err"],
-                "dota_live": _disc["dota_live"], "paired": found, "snapshots": snaps, "bust": _mode["bust"],
+                "dota_live": _disc["dota_live"], "cs_live": _disc["cs_live"], "paired": found, "snapshots": snaps, "bust": _mode["bust"],
                 "bust_auto_on": bool(_mode.get("auto_on")), "now": round(now, 1)}
 
 
@@ -411,6 +459,7 @@ def self_check(rounds=3, pause=3.0):
 
 def _reset_for_tests():
     with _lock:
-        _disc.update(t=0.0, ok_t=0.0, busy=False, err=None, found={}, tried=set(), dota_live=0)
+        _disc.update(t=0.0, ok_t=0.0, busy=False, err=None, found={}, tried=set(), dota_live=0, cs_live=0)
         _snap.clear()
+        _feeds.clear()
         _mode.pop("auto_on", None)

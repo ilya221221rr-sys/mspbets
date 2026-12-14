@@ -18,6 +18,9 @@ DOTALIVE_OD_TTL). Матчи ленты читаются из базы раз в
 
 Live-ставки (рынки, кэфы, приём, расчёт) — extras/dotabet.py; кэфы считаются здесь же, при каждом обновлении кеша (g["live"]).
 Мини-карта — картинка и координаты объектов текущего патча: web/dotamap.js (tools/gen_dota_map.py).
+Быстрые данные: GetLiveLeagueGames Valve обновляет ~раз в 20 с; для открытых на экране игр поверх него накладывается
+GetRealtimeStats (extras/dotart.py) — время, счёт, золото, K/D/A и позиции героев обновляются чаще. g["data_age"] —
+сколько секунд назад данные игры реально менялись (видно в подписи экрана).
 
 DOTALIVE_FIXTURE=путь.json — вместо сети читать ответ Steam или OpenDota из файла (для тестов).
 """
@@ -32,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 from fastapi import APIRouter, HTTPException, Request
 
-from . import dotabet, fonodds
+from . import dotabet, dotart, fonodds
 from .core import all_, auth, db
 
 log = logging.getLogger("mspbets.dotalive")
@@ -61,6 +64,7 @@ _seen = {}                    # event_id → когда по матчу лент
 _leagues = {"t": 0.0, "map": {}, "busy": False}
 _series = {}                  # event_id → {match_id: (сумма побед в серии на старте карты, {команда: (побед, имя)}, время)}
 _map_wins = {}                # match_id → (имя команды-победителя карты, когда узнали) — для расчёта live-ставок на карту
+_chg = {}                     # match_id → (снимок «время, счёт, золото», когда он последний раз изменился)
 
 
 # ------------------------------- разбор ответов -------------------------------
@@ -331,13 +335,22 @@ def refresh(force=False):
             g["league"] = ev.get("league") or leagues.get(g["league_id"]) or None
             g["radiant"]["logo"] = ev["away_logo"] if swap else ev["home_logo"]
             g["dire"]["logo"] = ev["home_logo"] if swap else ev["away_logo"]
-            _push_hist(g)
             _track_series(ev["id"], g, now)
-            dotabet.observe(g, now)
             linked.append((g, ev, swap))
             _seen[ev["id"]] = now
             fresh[g["id"]] = g
             order.append(g["id"])
+        try:   # быстрые данные Steam (GetRealtimeStats) для игр, которые сейчас смотрят (extras/dotart.py)
+            dotart.overlay([g for g, _, _ in linked], now)
+        except Exception as e:
+            log.warning("dotart: %s", e)
+        for g, _, _ in linked:
+            _push_hist(g)
+            dotabet.observe(g, now)
+            sig = (g["time"], g["radiant"]["score"], g["dire"]["score"], g["lead"])
+            if _chg.get(g["id"], (None,))[0] != sig:
+                _chg[g["id"]] = (sig, now)
+            g["data_age"] = round(now - _chg[g["id"]][1])
         if linked and dotabet.SOURCE != "model":   # live-линия букмекера для идущих матчей (сеть, вне базы)
             try:
                 fonodds.update(events, [(ev["id"], (g["radiant"].get("series_wins") or 0) + (g["dire"].get("series_wins") or 0) + 1)
@@ -394,6 +407,8 @@ def _cleanup(now, fresh):
         _series.pop(eid, None)
     for mid in [m for m, (_, t) in _map_wins.items() if now - t > 48 * 3600]:
         _map_wins.pop(mid, None)
+    for mid in [m for m in _chg if m not in fresh]:
+        _chg.pop(mid, None)
 
 
 def _side_brief(s):
@@ -460,6 +475,7 @@ def live_list(request: Request):
 def live_match(mid: str, request: Request):
     auth(request)
     mid = str(mid)[:32]
+    dotart.viewed(mid)   # экран матча открыт — для него подтягиваются быстрые данные Steam
     st = refresh()
     g, ended = st["games"].get(mid), False
     if g is None and mid in _ended:
@@ -488,5 +504,7 @@ def _reset_for_tests():
     _events.update(t=0.0, rows=[])
     _series.clear()
     _map_wins.clear()
+    _chg.clear()
+    dotart._reset_for_tests()
     dotabet._reset_for_tests()
 
