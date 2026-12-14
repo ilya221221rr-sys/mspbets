@@ -136,6 +136,25 @@ gr = clean(1800); gr["dire"]["barracks"] = 0
 check("мега-крипы (0 бараков у Dire) → шанс Radiant > 90%", B.sig(B.map_logit(gr, 0)) > 0.9)
 check("сила по прематчу сдвигает старт карты", B.sig(B.map_logit(clean(0), B.logit(0.65))) > 0.65)
 
+print("\n== Выключатель и задержка DotaTV")
+B._reset_for_tests()
+B.ENABLED = False
+pz = B.price(clean(1200), EVEN, False)
+check("выключатель DOTABET_ENABLED=0 → рынки закрыты с пояснением", not pz["open"] and "временно закрыты" in pz["reason"]
+      and all(not m["open"] and m["odds"] is None for m in pz["markets"]), pz)
+B.ENABLED = True
+B._reset_for_tests()
+gl = clean(1200); gl["delay"] = 600
+check("DOTABET_MAX_DELAY=0 (по умолчанию) → задержка 10 мин не закрывает рынки", B.MAX_DELAY == 0 and B.price(gl, EVEN, False)["open"])
+B.MAX_DELAY = 120
+B._reset_for_tests()
+pl = B.price(gl, EVEN, False)
+check("Steam сообщает задержку 10 мин → рынки закрыты: «отстают от трансляции на 10 мин»", not pl["open"] and "на 10 мин" in pl["reason"], pl["reason"])
+B._reset_for_tests()
+gl["delay"] = 120
+check("задержка 2 мин — в пределах DOTABET_MAX_DELAY=120 → рынки открыты", B.price(gl, EVEN, False)["open"])
+B.MAX_DELAY = 0
+
 print("\n== Рынки, приостановка, закрытие")
 B._reset_for_tests()
 g = clean(1200, 0); g["radiant"]["series_wins"] = 1
@@ -296,6 +315,40 @@ check("решающая карта при 1:1 → её выиграл побед
 check("OpenDota ещё не знает — ставка ждёт", sql("select status from dota_live_bets where id=?", (W4,), fetch=True)[0][0] == "pending")
 check("OpenDota спрашиваем не чаще раза в 3 минуты на карту", B.settle() == 0 and calls.count("7000000004") == 1, calls)
 check("журнал сходится: выигрыши и возвраты записаны", kind_sum(UID, "win") == core.pay(2_000_000, o_map) + core.pay(1_000_000, r5["odds"]) + 400_000 and kind_sum(UID, "refund") == 100_000)
+
+print("\n== 🔧 Проверка источников кэфов (только админ)")
+from extras import oddsprobe as OP
+import requests as _rq
+
+
+class _R:
+    def __init__(self, url, code, text):
+        self.status_code, self.text, self.content, self.url = code, text, text.encode(), url
+        self.headers = {"content-type": "application/json"}
+
+
+def _fake_get(url, **k):
+    if "bkfon" in url:
+        return _R(url, 200, '{"sports":[{"id":1,"name":"Киберспорт"},{"id":77,"name":"Dota 2. PGL"}],"events":[]}')
+    if "1xbet" in url:
+        return _R(url, 200, "<h1>Access denied!</h1> Make sure that your country is not included")
+    raise _rq.ConnectionError("нет связи")
+
+
+OP.requests.get = _fake_get
+HA = {"X-Telegram-Init-Data": init_data(1, "Админ")}
+c.get("/api/me", headers=HA)
+check("обычному игроку — 403", c.get("/api/v2/dotalive/admin/oddsprobe", headers=H).status_code == 403)
+rp = c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA)
+res = {x["name"]: x for x in rp.json().get("results", [])}
+check("админу — результаты по всем источникам", rp.status_code == 200 and len(res) == len(OP.SOURCES), rp.text[:300])
+fb = res.get("Fonbet (line01)", {})
+check("Fonbet: ответил, «Dota» найдено, кусок ответа вокруг Dota", fb.get("ok") and fb["dota"] == 1 and "Dota 2. PGL" in fb["snippet"], fb)
+xb = res.get("1xBet (live)", {})
+check("1xBet: код 200, но страница блокировки → не ок, с пометкой", not xb.get("ok") and xb.get("note"), xb)
+pn = res.get("Pinnacle", {})
+check("Pinnacle: нет связи → ошибка в отчёте, остальное не сломалось", not pn.get("ok") and "нет связи" in (pn.get("error") or ""), pn)
+check("повторная проверка сразу — 429", c.get("/api/v2/dotalive/admin/oddsprobe", headers=HA).status_code == 429)
 c.__exit__(None, None, None)
 
 print(f"\nИтого: {OK} ✓, {FAIL} ✗")

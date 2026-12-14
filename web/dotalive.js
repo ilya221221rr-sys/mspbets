@@ -113,8 +113,38 @@
 
   function footer(d) {
     const src = d.source === 'steam' ? 'Steam' : d.source === 'opendota' ? 'OpenDota' : '—';
-    return `<div class="rtp-note">Данные: ${src} · задержка трансляции ~2 мин · обновление каждые ${Math.round(curPoll() / 1000)} с</div>`;
+    const g = DL.view === 'match' && d.game ? d.game : null;
+    const lag = g && g.delay ? `задержка данных ${delayTxt(g.delay)} (задаёт организатор турнира)` : 'задержку данных задаёт организатор турнира (обычно 2–15 мин)';
+    return `<div class="rtp-note">Данные: ${src} · ${lag} · обновление каждые ${Math.round(curPoll() / 1000)} с</div>`;
   }
+  const delayTxt = (s) => (s < 90 ? `~${s} с` : `~${Math.round(s / 60)} мин`);
+  // данные Steam идут с задержкой DotaTV, официальный стрим — почти без неё: честно предупреждаем
+  const lagCard = (g, ended) => (!ended && g.delay >= 180 ? `<div class="gcard dl-lag">⏱ <div><b>Данные отстают от трансляции на ${delayTxt(g.delay)}</b>
+    <small>Так настроил организатор турнира (задержка DotaTV). Счёт, золото и карта здесь — это игра ${delayTxt(g.delay)} назад; официальный стрим идёт почти без задержки.</small></div></div>` : '');
+
+  // ---------- 🔧 проверка источников кэфов с сервера (только админ, extras/oddsprobe.py) ----------
+  const isAdmin = () => !!(M.state && M.state.me && M.state.me.is_admin);
+  const probeBtn = () => (isAdmin() ? `<button type="button" class="btn dl-probe-btn" data-action="dl-probe">🔧 Проверить источники кэфов (видно только админу)</button><div id="dl-probe"></div>` : '');
+  M.actions['dl-probe'] = async (el) => {
+    const box = $('dl-probe'); if (!box) return;
+    el.disabled = true; box.innerHTML = '<div class="skeleton"></div>';
+    try {
+      const r = await api('/api/v2/dotalive/admin/oddsprobe');
+      DL.probe = r;
+      box.innerHTML = `<div class="gcard dl-probe"><div class="dl-sub">Источники кэфов с сервера <small>${esc(r.region || '')}</small></div>
+        ${r.results.map((x) => `<div class="dl-pr ${x.ok ? 'ok' : 'bad'}"><b>${x.ok ? '✅' : x.status === 200 ? '⚠️' : '❌'} ${esc(x.name)}</b>
+          <small>${x.error ? esc(x.error) : `код ${x.status} · ${x.ms} мс · ${fmt(x.bytes)} байт · «Dota» ×${x.dota}${x.note ? ' · ' + esc(x.note) : ''}`}</small>
+          ${x.snippet ? `<pre>${esc(x.snippet.slice(0, 400))}</pre>` : ''}</div>`).join('')}
+        <button type="button" class="btn btn-primary" data-action="dl-probe-copy">📋 Скопировать результат</button>
+        <div class="rtp-note">Отправь скопированный текст в чат разработки — по нему делается разбор кэфов.</div></div>`;
+    } catch (e) { box.innerHTML = ''; fail(e); }
+    finally { el.disabled = false; }
+  };
+  M.actions['dl-probe-copy'] = async () => {
+    const txt = JSON.stringify(DL.probe || {}, null, 1);
+    const done = M.U && M.U.copyText ? await M.U.copyText(txt) : false;
+    if (done) M.ok('Скопировано — отправь в чат разработки'); else M.toast('Не удалось скопировать', 'err');
+  };
 
   const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
   function cardState(g) {
@@ -126,7 +156,7 @@
   function renderList() {
     const d = DL.list; if (!d) return;
     if (!d.games.length) {
-      body().innerHTML = `<div class="gcard dl-empty">${d.error ? '📡 Не удалось получить данные о матчах — пробуем ещё раз…' : '🌙 Сейчас нет идущих матчей Dota 2 из ленты ставок.<br>Как только начнётся матч, на который принимались ставки, он появится здесь.'}</div>${footer(d)}`;
+      body().innerHTML = `<div class="gcard dl-empty">${d.error ? '📡 Не удалось получить данные о матчах — пробуем ещё раз…' : '🌙 Сейчас нет идущих матчей Dota 2 из ленты ставок.<br>Как только начнётся матч, на который принимались ставки, он появится здесь.'}</div>${footer(d)}${probeBtn()}`;
       return;
     }
     body().innerHTML = d.games.map((g) => {
@@ -141,7 +171,7 @@
         ${soon ? '<div class="dl-soon-note">Матч из ленты ставок — данные появятся, как только стартует карта</div>'
           : `<div class="dl-heroes"><span>${(g.radiant.heroes || []).map((h) => heroIcon(h)).join('')}</span>${leadPill(g)}<span>${(g.dire.heroes || []).map((h) => heroIcon(h)).join('')}</span></div>`}
       </${tag}>`;
-    }).join('') + footer(d);
+    }).join('') + footer(d) + probeBtn();
   }
 
   function graph(hist) {
@@ -347,6 +377,7 @@
         ${g.lead != null ? `<div class="dl-bar"><i style="width:${Math.max(4, Math.min(96, 50 + (g.lead / 20000) * 50)).toFixed(1)}%"></i></div><div class="dl-barl">${leadPill(g)}</div>` : ''}
         ${g.spectators ? `<div class="dl-spec">👁 ${fmt(g.spectators)} зрителей в клиенте</div>` : ''}
       </div>
+      ${lagCard(g, ended)}
       ${eventCard(g.event)}
       ${betCard(g, ended)}
       ${minimap(g, ended)}
