@@ -94,7 +94,8 @@ _pending = {}      # token → заявка на ставку (ждёт подт
 _plock = threading.Lock()
 _od_tried = {}     # match_id → когда последний раз спрашивали OpenDota
 _od_side = {}      # match_id → 'r' / 'd': кто выиграл карту по OpenDota
-_fon_series = {}   # событие ленты → (карты хозяина, карты гостя) — последний счёт карт в линии букмекера
+_fon_series = {}   # событие ленты → (карты хозяина, карты гостя) — последний ПОДТВЕРЖДЁННЫЙ счёт карт в линии букмекера
+_fon_pend = {}     # событие ленты → (новый счёт, когда увиден) — ждёт подтверждения cslive.CONFIRM_S секунд
 FRESH_S = 30       # расчёт: данные Dota 2 Live старше — освежить (если на экране никто не смотрит, кеш не обновляется)
 
 
@@ -488,12 +489,11 @@ def track_fon_series(eid, q):
     в Steam появится следующая карта серии (перерыв + задержка трансляции — 10–20 мин; у последней карты — никогда)."""
     if not eid or not q or q.get("status") != "ok" or not q.get("series"):
         return None
-    from .cslive import _map_winner
+    from .cslive import track_series
     s1, s2 = q["series"]
     cur = (s2, s1) if q.get("swap") else (s1, s2)           # (хозяин ленты, гость ленты)
     prev = _fon_series.get(eid)
-    _fon_series[eid] = cur
-    w = _map_winner(prev, cur)
+    w = track_series(_fon_series, _fon_pend, eid, cur, time.time())   # счёт должен продержаться (мигнувший — не в счёт)
     if not w:
         return None
     try:
@@ -636,6 +636,7 @@ def settle(limit=300):
 
 def _reset_for_tests():
     _fon_series.clear()
+    _fon_pend.clear()
     _evs.clear()
     _mem.clear()
     _pending.clear()
