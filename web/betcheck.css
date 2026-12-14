@@ -1,0 +1,22 @@
+/* 🔎 «Разбор ставки» в админ-панели (web/betcheck.js) — классы с префиксом bck- */
+.bck-row { display: flex; gap: 8px; }
+.bck-row .input { flex: 1; min-width: 0; }
+.bck-row .btn { width: auto; flex: none; padding: 10px 14px; }
+.bck-out { margin-top: 10px; display: grid; gap: 8px; }
+.bck-hint { color: var(--muted); font-size: 12px; }
+.bck-ev { text-align: left; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text); display: grid; gap: 3px; }
+.bck-ev small, .bck-head small, .bck-bet small, .bck-src small { color: var(--muted); font-size: 11.5px; display: block; }
+.bck-back { justify-self: start; color: var(--primary-2); font-weight: 800; font-size: 12.5px; background: none; border: 0; padding: 0; }
+.bck-head { display: grid; gap: 4px; }
+.bck-head .chip { justify-self: start; margin-top: 2px; }
+.bck-sub { font-weight: 800; font-size: 12.5px; margin-top: 4px; }
+.bck-warn { padding: 9px 11px; border-radius: 10px; font-size: 12.5px; font-weight: 700; color: #FFD1D9; background: rgba(255, 93, 122, .14); border: 1px solid rgba(255, 93, 122, .4); }
+.bck-t { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 4px; }
+.bck-t td { padding: 5px 6px; border-bottom: 1px solid var(--line); }
+.bck-t td:nth-child(3), .bck-t td:nth-child(4) { color: var(--muted); }
+.bck-src { padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12.5px; }
+.bck-src em { color: var(--warn); font-style: normal; }
+.bck-bet { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 9px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12.5px; }
+.bck-bet.bad { border-color: rgba(255, 93, 122, .55); background: rgba(255, 93, 122, .08); }
+.bck-st { text-align: right; font-weight: 700; }
+.bck-btns { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; }
