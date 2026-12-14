@@ -318,12 +318,14 @@ check("журнал сходится: выигрыши и возвраты за�
 
 print("\n== 📡 Кэфы с линии Fonbet (extras/fonodds.py)")
 from extras import fonodds as FO
-FL = {"t1": 2.4, "t2": 1.55, "m1": 1.8, "m2": 1.95, "blocks": [], "score": (0, 1), "drop": False, "fail": False, "calls": []}
+FL = {"t1": 2.4, "t2": 1.55, "m1": 1.8, "m2": 1.95, "blocks": [], "score": (0, 1), "drop": False, "fail": False, "calls": [],
+      "pv": 1000, "frozen": False, "params": []}
 ROOT = {"id": 500, "level": 1, "sportId": 144795, "team1": "Team Spirit", "team2": "Gaimin Gladiators", "place": "live"}
 
 
 def _fon_get(path, params, timeout):
     FL["calls"].append((path, params.get("eventId")))
+    FL["params"].append(dict(params))
     if FL["fail"]:
         raise _rq.ConnectionError("линия не отвечает")
     if path == "/events/listBase":
@@ -339,7 +341,9 @@ def _fon_get(path, params, timeout):
         fac = [{"e": 502, "factors": [{"f": 921, "v": m1}, {"f": 923, "v": FL["m2"]}]}]
         if FL["t1"]:
             fac.append({"e": 500, "factors": [{"f": 921, "v": FL["t1"]}, {"f": 923, "v": FL["t2"]}, {"f": 3262, "v": 1.3}]})
-        return {"fromVersion": 0, "events": [ROOT, {"id": 502, "parentId": 500, "level": 2, "name": "2-я карта"}],
+        if not FL["frozen"]:
+            FL["pv"] += 1
+        return {"fromVersion": 0, "packetVersion": FL["pv"], "events": [ROOT, {"id": 502, "parentId": 500, "level": 2, "name": "2-я карта"}],
                 "customFactors": fac, "eventBlocks": FL["blocks"],
                 "eventMiscs": [{"id": 500, "score1": FL["score"][0], "score2": FL["score"][1]}]}, 900
     raise _rq.HTTPError("404")
@@ -436,6 +440,25 @@ check("по новому кэфу — принято, в базе карта 2 �
       and tuple(sql("select map_no, odds from dota_live_bets where id=?", (r8["id"],), fetch=True)[0]) == (2, r7["odds"]), r8)
 FL["drop"] = False
 
+# диагностика и обход кеша: снимок «застыл» (packetVersion не меняется) → адрес с меткой времени
+Lx = live_now()
+check("админу видно состояние линии: возраст снимка, версия пакета, когда менялись кэфы", Lx["fon_age"] is not None
+      and isinstance(Lx["fon_pv"], int) and Lx["fon_chg"] is not None and Lx["fon_bust"] is False, Lx)
+check("обычный режим: адрес без метки времени", "_" not in FL["params"][-1], FL["params"][-1])
+FL["frozen"] = True
+for _ in range(4):
+    FO.poll(500, 502)
+check("версия стоит, но прошло < 8 с — обход кеша ещё не включён", not FO._mode.get("auto_on"))
+FO._snap[500]["pv_t"] -= 20
+FO.poll(500, 502)
+FO.poll(500, 502)
+check("версия пакета не менялась 3+ опроса дольше 8 с → включён обход кеша, адрес с меткой времени", FO._mode.get("auto_on")
+      and "_" in FL["params"][-1] and FL["params"][-1]["eventId"] == 500, FL["params"][-1])
+hs = FO.status()["snapshots"]["500"]
+check("история опросов для диагностики: версия, кэфы, режим", len(hs["polls"]) >= 5 and hs["polls"][-1]["bust"] is True
+      and hs["polls"][-1]["map"][0] == 1.8 and hs["pv"] == FL["pv"], hs["polls"][-1])
+FL["frozen"] = False; FO._mode.pop("auto_on", None)
+
 FL["fail"] = True; FO.STALE_S = 0.4
 time.sleep(0.5)
 L3 = live_now()
@@ -490,6 +513,7 @@ def _fake_get(url, **k):
 
 
 OP.requests.get = _fake_get
+OP.PROBE_PAUSE = 0
 HA = {"X-Telegram-Init-Data": init_data(1, "Админ")}
 c.get("/api/me", headers=HA)
 check("обычному игроку — 403", c.get("/api/v2/dotalive/admin/oddsprobe", headers=H).status_code == 403)
@@ -500,6 +524,10 @@ check("страна и IP сервера, как их видят сайты", rp
 fb = res.get("Fonbet: линия → матч Dota → кэфы", {})
 check("Fonbet: линия → live-матч Dota → снимок матча → кэфы П1/П2", fb.get("ok") and fb["dota"] == 1 and '"match_odds": [1.65, 2.2, false]' in fb["snippet"]
       and "Team Spirit — Gaimin Gladiators" in fb["snippet"], fb)
+fsn = json.loads(fb.get("snippet") or "{}")
+check("эксперимент «обновляется ли снимок»: 3 круга — обычный адрес, с меткой времени, инкрементальная лента",
+      len(fsn.get("rounds", [])) == 3 and all(set(r) == {"plain", "bust", "delta"} for r in fsn["rounds"])
+      and fsn["rounds"][0]["plain"]["match"][:2] == [1.65, 2.2], fsn.get("rounds"))
 check("в отчёте — состояние live-линии (адреса, пары, снимки)", "hosts" in rp.json().get("fonbet_live", {}), rp.json().get("fonbet_live"))
 pm = res.get("Polymarket (тег dota-2)", {})
 check("Polymarket: нет связи → ошибка в отчёте, остальное не сломалось", not pm.get("ok") and "нет связи" in (pm.get("error") or ""), pm)

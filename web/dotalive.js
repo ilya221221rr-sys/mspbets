@@ -151,7 +151,7 @@
     const root = probeEl(), btn = root.querySelector('.dl-probe-btn'), box = root.querySelector('#dl-probe');
     if (DL.probeBusy) return;
     DL.probeBusy = true; btn.disabled = true;
-    box.innerHTML = '<div class="gcard dl-probe"><div class="skeleton"></div><small class="dl-probe-hint">Сервер опрашивает сайты — до 20 секунд…</small></div>';
+    box.innerHTML = '<div class="gcard dl-probe"><div class="skeleton"></div><small class="dl-probe-hint">Сервер опрашивает сайты и проверяет, обновляются ли кэфы Fonbet — до 40 секунд…</small></div>';
     try {
       const r = await api('/api/v2/dotalive/admin/oddsprobe');
       DL.probe = r;
@@ -359,7 +359,10 @@
         }).join('');
     }
     Object.assign(DL.odds, flashes);
-    return `<div class="gcard dl-bet">${head}${inner}<div id="dl-slip-slot"></div>${myBets()}
+    // админу — состояние линии букмекера: как давно пришёл снимок, версия пакета и когда кэфы последний раз менялись
+    const dbg = isAdmin() && L.source === 'fonbet' && L.fon_age != null
+      ? `<div class="dl-fon-dbg">🔧 линия: снимок ${L.fon_age} с назад · версия ${esc(String(L.fon_pv ?? '—'))} · кэфы менялись ${L.fon_chg ?? '—'} с назад${L.fon_bust ? ' · обход кеша' : ''}</div>` : '';
+    return `<div class="gcard dl-bet">${head}${inner}${dbg}<div id="dl-slip-slot"></div>${myBets()}
       <div class="dl-bnote">Ставка принимается через ${L.delay || 5} с по свежим данным: если кэф за это время упадёт — попросим подтвердить заново. Расчёт — автоматически после карты / матча.</div></div>`;
   }
   // купон: живёт отдельно от перерисовки (сохраняем ввод суммы и отсчёт)

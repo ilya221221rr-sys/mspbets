@@ -50,6 +50,9 @@ _lock = threading.Lock()
 _disc = {"t": 0.0, "ok_t": 0.0, "busy": False, "err": None, "found": {}, "tried": set(), "dota_live": 0}
 _snap = {}      # fonbet root id → {"t", "ok_t", "err", "events", "factors", "blocks", "miscs"}
 _host = {"i": 0}
+_last_hdr = {}  # заголовки кеша последнего ответа — для диагностики
+_mode = {"bust": os.getenv("FONBET_BUST", "auto")}   # auto: метка времени в адресе, если снимок «застыл»; 1 — всегда; 0 — никогда
+HIST = 40       # сколько опросов матча помнить для диагностики
 
 
 # ------------------------------- сеть -------------------------------
@@ -66,6 +69,9 @@ def _http_get(path, params, timeout):
             if raw[:2] == b"\x1f\x8b":       # бывает gzip без Content-Encoding
                 raw = gzip.decompress(raw)
             _host["i"] = i
+            _last_hdr.clear()
+            _last_hdr.update({k: r.headers.get(k) for k in ("Age", "Cache-Control", "Last-Modified", "ETag", "X-Cache",
+                                                             "CF-Cache-Status", "Date") if r.headers.get(k)})
             return json.loads(raw), len(raw)
         except Exception as e:
             err = e
@@ -193,26 +199,66 @@ def _maybe_discover(feed_events, need_maps):
 
 
 # ------------------------------- опрос матча -------------------------------
+def _bust_on():
+    return _mode["bust"] in ("1", "on", "true") or (_mode["bust"] == "auto" and bool(_mode.get("auto_on")))
+
+
+def _ev_params(eid):
+    q = {"lang": "ru", "eventId": eid, "scopeMarket": 1600}
+    if _bust_on():
+        q["_"] = int(time.time() * 1000)   # обход кеша CDN: у одинакового адреса снимок может «застыть»
+    return q
+
+
+def _odds_sig(fac, blk, eid):
+    fs = fac.get(eid) or {}
+    a, b = fs.get(F_T1), fs.get(F_T2)
+    return (a and a[0], b and b[0], eid in blk)
+
+
 def poll(fid, child=None):
-    """Снимок матча (и при необходимости — карты) с линии. Ошибка сохраняется в снимке, прежние кэфы устаревают."""
-    s = _snap.setdefault(fid, {"t": 0.0, "ok_t": 0.0, "err": None, "events": {}, "factors": {}, "blocks": {}, "miscs": {}})
-    s["t"] = time.time()
+    """Снимок матча (и при необходимости — карты) с линии. Ошибка сохраняется в снимке, прежние кэфы устаревают.
+    Каждый опрос пишется в историю (версия пакета линии, кэфы, заголовки кеша) — видно в админской проверке.
+    Режим auto: если версия пакета (packetVersion) не меняется 3 опроса подряд дольше 8 с — снимок отдаётся из кеша,
+    дальше адрес запрашивается с меткой времени."""
+    s = _snap.setdefault(fid, {"t": 0.0, "ok_t": 0.0, "err": None, "events": {}, "factors": {}, "blocks": {}, "miscs": {},
+                               "pv": None, "pv_t": 0.0, "pv_same": 0, "chg_t": 0.0, "sig": None, "hist": []})
+    s["t"] = now = time.time()
     try:
-        p, _ = _http_get("/events/event", {"lang": "ru", "eventId": fid, "scopeMarket": 1600}, EVENT_TIMEOUT)
+        bust = _bust_on()
+        p, size = _http_get("/events/event", _ev_params(fid), EVENT_TIMEOUT)
+        hdr = dict(_last_hdr)
         evs = {e["id"]: e for e in p.get("events") or [] if isinstance(e, dict) and "id" in e}
         fac, blk = parse_factors(p), parse_blocks(p)
         misc = {m["id"]: m for m in p.get("eventMiscs") or [] if isinstance(m, dict) and "id" in m}
         if child and child not in evs and child not in fac:
             try:
-                c, _ = _http_get("/events/event", {"lang": "ru", "eventId": child, "scopeMarket": 1600}, EVENT_TIMEOUT)
+                c, _ = _http_get("/events/event", _ev_params(child), EVENT_TIMEOUT)
                 evs.update({e["id"]: e for e in c.get("events") or [] if isinstance(e, dict) and "id" in e})
                 fac.update(parse_factors(c))
                 blk.update(parse_blocks(c))
             except Exception as e:
                 log.info("fonodds child %s: %s", child, e)
+        pv = p.get("packetVersion")
+        if pv is not None and pv == s["pv"]:
+            s["pv_same"] += 1
+        else:
+            s["pv_same"], s["pv_t"] = 0, now
+        s["pv"] = pv
+        if (_mode["bust"] == "auto" and not _mode.get("auto_on") and s["pv_same"] >= 3 and now - s["pv_t"] > 8):
+            _mode["auto_on"] = time.time()
+            log.warning("fonodds: снимок матча %s не меняется (packetVersion %s) — включаю обход кеша", fid, pv)
+        sig = (_odds_sig(fac, blk, fid), _odds_sig(fac, blk, child) if child else None)
+        if sig != s["sig"]:
+            s["chg_t"], s["sig"] = now, sig
+        s["hist"].append({"t": round(now, 1), "pv": pv, "bytes": size, "bust": bust, "match": sig[0], "map": sig[1],
+                          "age": hdr.get("Age"), "cache": hdr.get("Cache-Control") or hdr.get("X-Cache") or hdr.get("CF-Cache-Status")})
+        del s["hist"][:-HIST]
         s.update(ok_t=time.time(), err=None, events=evs, factors=fac, blocks=blk, miscs=misc)
     except Exception as e:
         s["err"] = f"{type(e).__name__}: {str(e)[:120]}"
+        s["hist"].append({"t": round(now, 1), "err": s["err"]})
+        del s["hist"][:-HIST]
         log.info("fonodds poll %s: %s", fid, e)
     return s
 
@@ -281,7 +327,8 @@ def quote(eid, map_no, now=None):
     misc = s["miscs"].get(m["fid"]) or {}
     series = (int(misc["score1"]), int(misc["score2"])) if "score1" in misc and "score2" in misc else None
     return {"status": "ok", "swap": m["swap"], "fid": m["fid"], "match": _pick(s, m["fid"]),
-            "map": _pick(s, child) if child else None, "series": series, "age": round(now - s["ok_t"], 1)}
+            "map": _pick(s, child) if child else None, "series": series, "age": max(0.0, round(now - s["ok_t"], 1)),
+            "pv": s.get("pv"), "chg": round(now - s["chg_t"]) if s.get("chg_t") else None, "bust": _bust_on()}
 
 
 def status():
@@ -290,18 +337,46 @@ def status():
     with _lock:
         found = {str(eid): {"fid": m["fid"], "teams": f"{m['t1']} — {m['t2']}", "swap": m["swap"],
                             "maps": sorted(m["children"])} for eid, m in _disc["found"].items()}
-        snaps = {str(f): {"age": round(now - s["ok_t"], 1) if s["ok_t"] else None, "err": s["err"]} for f, s in _snap.items()}
+        snaps = {str(f): {"age": round(now - s["ok_t"], 1) if s["ok_t"] else None, "err": s["err"], "pv": s.get("pv"),
+                          "odds_changed_s_ago": round(now - s["chg_t"]) if s.get("chg_t") else None,
+                          "polls": s.get("hist", [])[-15:]} for f, s in _snap.items()}
         return {"hosts": HOSTS, "line_age": round(now - _disc["ok_t"]) if _disc["ok_t"] else None, "line_err": _disc["err"],
-                "dota_live": _disc["dota_live"], "paired": found, "snapshots": snaps}
+                "dota_live": _disc["dota_live"], "paired": found, "snapshots": snaps, "bust": _mode["bust"],
+                "bust_auto_on": bool(_mode.get("auto_on")), "now": round(now, 1)}
 
 
-def self_check():
-    """Админская проверка всей цепочки: полная линия → первый live-матч Dota → снимок матча → кэфы П1/П2."""
+def _probe_round(fid, child, line_pv):
+    """Один круг эксперимента: тот же снимок матча обычным адресом, с меткой времени и инкрементальная лента линии."""
+    row = {}
+    for name, params, path in (("plain", {"lang": "ru", "eventId": fid, "scopeMarket": 1600}, "/events/event"),
+                               ("bust", {"lang": "ru", "eventId": fid, "scopeMarket": 1600, "_": int(time.time() * 1000)}, "/events/event"),
+                               ("delta", {"lang": "ru", "scopeMarket": 1600, "version": line_pv}, "/events/list")):
+        t0 = time.time()
+        try:
+            p, size = _http_get(path, params, EVENT_TIMEOUT)
+            fac, blk = parse_factors(p), parse_blocks(p)
+            r = {"ms": round((time.time() - t0) * 1000), "bytes": size, "pv": p.get("packetVersion"), "from": p.get("fromVersion"),
+                 "match": _odds_sig(fac, blk, fid), "map": _odds_sig(fac, blk, child) if child else None,
+                 "hdr": {k: v for k, v in _last_hdr.items() if k != "Date"}}
+            if name == "delta":
+                r.update(events=len(p.get("events") or []), factors_for=len(p.get("customFactors") or []),
+                         has_match=fid in fac or (child in fac if child else False), blocks=len(p.get("eventBlocks") or []))
+            row[name] = r
+        except Exception as e:
+            row[name] = {"err": f"{type(e).__name__}: {str(e)[:100]}", "ms": round((time.time() - t0) * 1000)}
+    return row
+
+
+def self_check(rounds=3, pause=3.0):
+    """Админская проверка всей цепочки: полная линия → первый live-матч Dota → снимок матча → кэфы П1/П2,
+    плюс эксперимент «обновляется ли снимок»: несколько кругов через pause секунд (обычный адрес / с меткой времени /
+    инкрементальная лента /events/list?version=…) — видно, какой способ отдаёт свежие кэфы."""
     t0 = time.time()
     out = {"name": "Fonbet: линия → матч Dota → кэфы", "url": HOSTS[0] + "/events/event", "ok": False, "status": None,
            "ms": None, "bytes": 0, "type": "application/json", "dota": 0, "snippet": "", "error": None}
     try:
         line, size = _http_get("/events/listBase", {"lang": "ru", "scopeMarket": 1600}, LINE_TIMEOUT)
+        line_pv = line.get("packetVersion")
         ms = dota_matches(line)
         del line
         out.update(bytes=size, dota=len(ms), status=200)
@@ -310,20 +385,23 @@ def self_check():
             out["note"] = "в линии сейчас нет матчей Dota 2"
             return out
         m = live[0]
-        s = poll(m["fid"], m["children"].get(1))
-        if s["err"]:
-            out["error"] = "снимок матча: " + s["err"]
-            return out
-        child = min(m["children"].items())[1] if m["children"] else None
-        mp, mt = (_pick(s, child) if child else None), _pick(s, m["fid"])
+        child = max(m["children"].items())[1] if m["children"] else None
+        tmp = {"t": 0.0, "ok_t": 0.0, "err": None}
+        p, _ = _http_get("/events/event", {"lang": "ru", "eventId": m["fid"], "scopeMarket": 1600}, EVENT_TIMEOUT)
+        fac, blk = parse_factors(p), parse_blocks(p)
+        tmp.update(factors=fac, blocks=blk)
+        mt, mp = _pick(tmp, m["fid"]), (_pick(tmp, child) if child else None)
         out["ok"] = bool(mt or mp)
-        out["snippet"] = json.dumps({"match": f"{m['t1']} — {m['t2']}", "live": m["live"], "fid": m["fid"],
-                                     "maps": m["children"], "match_odds": mt, "first_map_odds": mp,
-                                     "events_in_snapshot": len(s["events"]), "blocks": {str(k): (sorted(v) if v else v)
-                                                                                        for k, v in s["blocks"].items()},
-                                     "miscs": s["miscs"].get(m["fid"])}, ensure_ascii=False, default=str)[:2500]
-        if m["fid"] not in {x["fid"] for x in _disc["found"].values()}:
-            _snap.pop(m["fid"], None)   # снимок только для проверки — в кеше не держим
+        rows = []
+        for i in range(max(0, rounds)):
+            if i:
+                time.sleep(pause)
+            rows.append(_probe_round(m["fid"], child, line_pv))
+        out["snippet"] = json.dumps({"match": f"{m['t1']} — {m['t2']}", "live": m["live"], "fid": m["fid"], "maps": m["children"],
+                                     "match_odds": mt, "last_map_odds": mp, "line_pv": line_pv, "event_pv": p.get("packetVersion"),
+                                     "events_in_snapshot": len(p.get("events") or []),
+                                     "miscs": next((x for x in p.get("eventMiscs") or [] if x.get("id") == m["fid"]), None),
+                                     "rounds": rows}, ensure_ascii=False, default=str)[:6000]
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {str(e)[:160]}"
     finally:
@@ -335,3 +413,4 @@ def _reset_for_tests():
     with _lock:
         _disc.update(t=0.0, ok_t=0.0, busy=False, err=None, found={}, tried=set(), dota_live=0)
         _snap.clear()
+        _mode.pop("auto_on", None)
