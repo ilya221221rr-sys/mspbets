@@ -15,6 +15,7 @@ from . import analytics, betting, blackjack, cases, core, crash, dotanews, feed,
 from . import plus  # рулетка, дуэли, джекпот, доп. рынки, VIP-кэшбэк (extras/plus.py)
 from . import wave1  # бонус и страховка экспресса, фрибеты, сезонный пропуск, карточки ставок (extras/wave1.py)
 from . import broadcast  # рассылка всем игрокам: текст / видео / фото, в фоне, с продолжением после перезапуска
+from . import webauth  # вход на сайте: Telegram (подтверждение в боте) и почта + пароль (extras/webauth.py)
 from . import wave2  # MSP 4.0: карты усилений, босс недели, режим недели, мастерство, сброс PTS (extras/wave2.py)
 
 log = logging.getLogger("mspbets.extras")
@@ -23,7 +24,7 @@ _tasks = []
 
 def setup(get_db, validate, bot, admin_ids, webapp_url, bot_username):
     c = core.ctx
-    c.get_db, c.validate, c.bot = get_db, validate, bot
+    c.get_db, c.validate, c.bot = get_db, webauth.wrap(validate), bot   # + токен сайта (extras/webauth.py)
     c.admin_ids, c.webapp_url, c.bot_username = set(admin_ids), webapp_url, bot_username
 
 
@@ -80,7 +81,13 @@ async def shutdown():
 
 
 async def handle_start(from_user, payload):
-    """/start ref_<id> — привязка друга к пригласившему (только для новых игроков)."""
+    """/start ref_<id> — привязка друга к пригласившему (только для новых игроков); /start login_<код> — вход на сайте."""
+    if payload.startswith("login_"):
+        try:
+            await webauth.on_start(from_user, payload)
+        except Exception as e:
+            log.warning("web login start failed: %s", e)
+        return
     if not payload.startswith("ref_") or not payload[4:].isdigit():
         return
 

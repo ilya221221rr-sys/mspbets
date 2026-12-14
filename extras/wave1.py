@@ -29,16 +29,17 @@ import time
 
 from fastapi import APIRouter, Request
 
-from . import accaperks, betcards, comeback, core, cslive, deposits, dotabet, dotalive, livebets, oddsprobe, freebets, newgames, penalty, plus, seasonpass, tower, vfoot, xpcurve
+from . import accaperks, betcards, comeback, core, cslive, deposits, dotabet, dotalive, livebets, oddsprobe, freebets, newgames, penalty, plus, seasonpass, tower, vfoot, webauth, xpcurve
 from .core import auth, db
 
 log = logging.getLogger("mspbets.wave1")
 router = APIRouter(prefix="/api/v2/wave1")
 
 ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router, newgames.router,
-           penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router, cslive.router)
+           penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router, cslive.router,
+           webauth.router, webauth.root_router)
 SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *newgames.SCHEMA, *xpcurve.SCHEMA,
-          *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA]
+          *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA, *webauth.SCHEMA]
 TICK = 60
 LIVE_HISTORY = livebets   # app.py: live-ставки в истории и их выкуп (extras.livebets)
 

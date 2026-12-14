@@ -1,0 +1,40 @@
+/* MSPBETS — 🌐 вход на сайте (web/webauth.js). Все классы с префиксом wa-. */
+.wa { position: fixed; inset: 0; z-index: 9000; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto;
+  padding: max(24px, env(safe-area-inset-top)) 16px 32px; background: radial-gradient(120% 80% at 50% 0%, rgba(124, 92, 255, .22), transparent 60%), var(--bg, #090A12); }
+.wa.hidden, .wa-pause.hidden, .wa-wait.hidden { display: none; }
+html.wa-open body { overflow: hidden; }
+.wa-card { width: 100%; max-width: 400px; margin: auto 0; background: var(--surface, #141729); border: 1px solid var(--line-2, rgba(255,255,255,.13));
+  border-radius: var(--r-xl, 24px); padding: 22px 18px 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, .45); color: var(--text, #fff); }
+.wa-brand { text-align: center; margin-bottom: 16px; }
+.wa-logo { display: block; font-size: 30px; font-weight: 900; letter-spacing: .5px; }
+.wa-logo b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.wa-brand small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+.wa-msg { background: rgba(255, 164, 60, .12); border: 1px solid rgba(255, 164, 60, .35); color: var(--warn); border-radius: var(--r-sm); padding: 9px 12px; font-size: 13px; margin-bottom: 12px; text-align: center; }
+.wa-tg { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 14px; border-radius: var(--r-md);
+  background: #2AABEE; color: #fff; font-weight: 800; font-size: 15.5px; text-decoration: none; box-shadow: 0 8px 22px rgba(42, 171, 238, .35); }
+.wa-tg:active { transform: scale(.98); }
+.wa-tg svg { width: 22px; height: 22px; }
+.wa-tgw { display: flex; justify-content: center; }
+.wa-tgw:not(:empty) { margin-top: 10px; }
+.wa-wait { margin-top: 10px; padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface-2); font-size: 13px; text-align: center; line-height: 1.45; }
+.wa-wait a, .wa-link { color: var(--primary-2); }
+.wa-hint { color: var(--muted); font-size: 12px; text-align: center; margin-top: 8px; }
+.wa-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 16px 0 12px; }
+.wa-or::before, .wa-or::after { content: ''; flex: 1; height: 1px; background: var(--line-2); }
+.wa-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: var(--surface-2); border-radius: var(--r-md); margin-bottom: 10px; }
+.wa-tabs button { padding: 9px; border-radius: 10px; font-weight: 700; color: var(--muted); font-size: 13.5px; }
+.wa-tabs button.on { background: var(--surface-3); color: var(--text); }
+.wa-form { display: flex; flex-direction: column; gap: 8px; }
+.wa-form .input { width: 100%; }
+.wa-sub { color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.wa-err { color: var(--lose); font-size: 13px; min-height: 0; }
+.wa-err:not(:empty) { min-height: 18px; }
+.wa-submit { width: 100%; margin-top: 2px; }
+.wa-submit:disabled { opacity: .6; }
+.wa-link { background: none; font-size: 13px; padding: 6px; text-decoration: underline; }
+.wa-note { color: var(--muted); font-size: 11.5px; text-align: center; margin-top: 14px; line-height: 1.4; }
+.wa-pause { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h, 66px) + 14px + var(--safe-b, 0px)); z-index: 8500;
+  padding: 10px 16px; border-radius: 999px; background: var(--surface-3); color: var(--text); border: 1px solid var(--line-2);
+  font-size: 13px; font-weight: 700; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); max-width: calc(100% - 32px); }
+.wa-acc-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.wa-acc .muted-note { margin: 8px 0 0; }
