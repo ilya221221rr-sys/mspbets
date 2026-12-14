@@ -334,16 +334,17 @@ with TestClient(A.app) as c:
     wave1.tick()
     check("пополнил → долг закрыт", sql("select state, owed from w1_fb_bets where user_id=400", fetch=True)[0] == ("done", 0) and h.bal() == 1500)
     journal_ok(400, "долг фрибета")
-    # выкуп ставки фрибетом
+    # ставку фрибетом выкупить нельзя (extras/freebets.py: обёртка betting.get_offer / betting.cashout)
     fbk = fb_give(adm, 200, 8000)
     ev6 = manual_event("Выкуп — Фрибета", (2.0, None, 1.8))
     b0, t0 = b.bal(), last_tx()
     r = b.post("/api/v2/freebets/use", {"freebet_id": fbk, "type": "single", "event_id": ev6, "choice": "1"})
     kid = r.json()["id"]
     off = b.get(f"/api/cashout/offer?kind=single&id={kid}").json()["offer"]
-    rr = b.post("/api/cashout", {"kind": "single", "id": kid, "expected": off})
+    rr = b.post("/api/cashout", {"kind": "single", "id": kid})
     wave1.tick()
-    check(f"выкуп фрибета: забираем min(жетон, выкуп) → итог {max(0, off - 8000)}", rr.status_code == 200 and b.bal() == b0 + max(0, off - 8000) + bonus(200, t0), (rr.text, b.bal() - b0, off))
+    check("ставка фрибетом: цены выкупа нет, выкуп → 400, баланс не изменился", off is None and rr.status_code == 400 and "фрибетом" in rr.text
+          and b.bal() == b0 + bonus(200, t0), (rr.text, b.bal() - b0, off))
     # обычный экспресс П1/X/П2 фрибетом
     E1, E2 = manual_event("Экс 1 — Фри", (2.0, None, 1.8)), manual_event("Экс 2 — Фри", (1.5, None, 2.6))
     fbe1 = fb_give(adm, 200, 6000)

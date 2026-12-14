@@ -129,7 +129,13 @@ def item(b):
 
 
 def merge_history(conn, uid, items, limit=50):
-    """Добавить live-ставки и доп. рынки киберспорта к истории (сортировка по времени, всего не больше limit)."""
+    """Добавить live-ставки и доп. рынки киберспорта к истории (сортировка по времени, всего не больше limit).
+    Заодно убрать цену выкупа у ставок фрибетом (их выкупить нельзя — extras/freebets.py)."""
+    try:
+        from . import freebets
+        items = freebets.strip_offers(conn, uid, items)
+    except Exception as e:
+        log.warning("livebets freebet strip: %s", e)
     try:
         extra = [item(b) for b in _rows(conn, uid, limit)]
     except Exception as e:      # live-часть не должна ломать историю

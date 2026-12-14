@@ -122,6 +122,55 @@ def is_freebet(conn, kind, bid):
 
 
 # ------------------------------------------------------------------
+# Ставку фрибетом выкупить нельзя (как в настоящих БК): старые betting.get_offer / betting.cashout
+# оборачиваются здесь — app.py вызывает их через модуль, поэтому сам файл не меняется.
+# Цену выкупа в истории (/api/history) убирает livebets.merge_history (strip_offers ниже).
+# ------------------------------------------------------------------
+NO_CASHOUT = "Ставку фрибетом выкупить нельзя"
+
+
+def _cash_kind(kind):
+    return "express" if kind == "express" else "single"
+
+
+def _install_cashout_guard():
+    if getattr(betting.cashout, "_fb_guard", False):
+        return
+    orig_cashout, orig_offer = betting.cashout, betting.get_offer
+
+    def get_offer(conn, uid, kind, bet_id):
+        if is_freebet(conn, _cash_kind(kind), bet_id):
+            return None
+        return orig_offer(conn, uid, kind, bet_id)
+
+    def cashout(conn, uid, kind, bet_id, expected=None):
+        if is_freebet(conn, _cash_kind(kind), bet_id):
+            raise HTTPException(400, NO_CASHOUT)
+        return orig_cashout(conn, uid, kind, bet_id, expected)
+
+    get_offer._fb_guard = cashout._fb_guard = True
+    betting.get_offer, betting.cashout = get_offer, cashout
+
+
+_install_cashout_guard()
+
+
+def strip_offers(conn, uid, items):
+    """Убрать цену выкупа у ставок фрибетом в списке истории (ординары и экспрессы)."""
+    try:
+        fb = {(k, int(b)) for k, b in all_(conn, "SELECT kind, bet_id FROM w1_fb_bets WHERE user_id=? AND kind IN ('single','express')", (uid,))}
+    except Exception as e:      # таблицы ещё нет — фрибетов тоже нет
+        log.info("freebets strip: %s", e)
+        return items
+    if fb:
+        for h in items:
+            if (h.get("kind"), h.get("id")) in fb:
+                h["cashout_offer"] = None
+                h["freebet"] = True
+    return items
+
+
+# ------------------------------------------------------------------
 # API
 # ------------------------------------------------------------------
 @router.get("")

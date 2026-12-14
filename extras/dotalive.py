@@ -337,7 +337,7 @@ def refresh(force=False):
             ev, swap = link(g, events)
             if not ev:
                 continue  # матча нет в ленте ставок — не показываем
-            g["event"] = {"id": ev["id"], "title": ev["title"], "status": ev["status"]}
+            g["event"] = {"id": ev["id"], "title": ev["title"], "status": ev["status"], "swap": bool(swap)}
             g["league"] = ev.get("league") or leagues.get(g["league_id"]) or None
             g["radiant"]["logo"] = ev["away_logo"] if swap else ev["home_logo"]
             g["dire"]["logo"] = ev["home_logo"] if swap else ev["away_logo"]
@@ -403,6 +403,60 @@ def _track_series(eid, g, now):
     rec[g["id"]] = (total, names, now)
 
 
+_win = {}         # match_id → {side, name, src} — кто выиграл завершённую карту (для экрана)
+_win_try = {}     # match_id → время последнего запроса к OpenDota
+WIN_OD_AFTER = 45       # OpenDota спрашиваем не раньше чем через 45 с после конца карты…
+WIN_OD_RETRY = 60       # …и не чаще раза в минуту на карту
+
+
+def map_winner(mid, g, allow_net=False):
+    """Кто выиграл завершённую карту: {"side": "r"/"d", "name", "src"} или None (ещё не известно).
+    Источники по скорости: счёт серии в Steam (началась следующая карта), счёт карт в live-линии букмекера
+    (dota_map_results), итог карты по OpenDota (кеш расчёта ставок, затем — запрос, только с экрана матча)."""
+    mid = str(mid)
+    if mid in _win:
+        return _win[mid]
+    r, d = g.get("radiant") or {}, g.get("dire") or {}
+
+    def done(side, src):
+        s = r if side == "r" else d
+        _win[mid] = {"side": side, "name": s.get("name") or ("Radiant" if side == "r" else "Dire"), "src": src}
+        return _win[mid]
+
+    name = (_map_wins.get(mid) or _map_wins.get(g.get("id")) or (None,))[0]
+    if name:
+        if r.get("name") and same_team(name, r["name"]):
+            return done("r", "steam")
+        if d.get("name") and same_team(name, d["name"]):
+            return done("d", "steam")
+    ev = g.get("event") or {}
+    if ev.get("id"):
+        map_no = (r.get("series_wins") or 0) + (d.get("series_wins") or 0) + 1
+        try:
+            with db() as conn:
+                row = all_(conn, "SELECT winner FROM dota_map_results WHERE event_id=? AND map_no=?", (ev["id"], map_no))
+        except Exception as e:
+            log.info("dotalive winner db: %s", e)
+            row = []
+        if row and row[0][0] in ("home", "away"):
+            home_r = not ev.get("swap")
+            return done("r" if (row[0][0] == "home") == home_r else "d", "line")
+    side = dotabet._od_side.get(mid) or (dotabet._od_side.get(int(mid)) if mid.isdigit() else None)
+    if side in ("r", "d"):
+        return done(side, "opendota")
+    t_end = (_ended.get(mid) or (None,))[0]
+    if allow_net and mid.isdigit() and t_end and time.time() - t_end >= WIN_OD_AFTER and time.time() - _win_try.get(mid, 0) >= WIN_OD_RETRY:
+        _win_try[mid] = time.time()
+        try:
+            resp = requests.get(dotabet.OD_MATCH.format(int(mid)), timeout=4, headers={"User-Agent": "MSPBETS/1.0"})
+            rw = (resp.json() or {}).get("radiant_win") if resp.status_code == 200 else None
+            if rw is not None:
+                return done("r" if rw else "d", "opendota")
+        except Exception as e:
+            log.info("dotalive winner opendota %s: %s", mid, e)
+    return None
+
+
 def map_winners():
     """match_id → имя команды, выигравшей карту (что удалось вывести из эфира)."""
     return {m: name for m, (name, _) in _map_wins.items()}
@@ -417,6 +471,9 @@ def _cleanup(now, fresh):
         _seen.pop(eid, None)
     for eid in [e for e, rec in _series.items() if rec and now - max(t for _, _, t in rec.values()) > 24 * 3600]:
         _series.pop(eid, None)
+    for mid in [m for m in list(_win) if m not in _ended and m not in fresh]:
+        _win.pop(mid, None)
+        _win_try.pop(mid, None)
     for mid in [m for m, (_, t) in _map_wins.items() if now - t > 48 * 3600]:
         _map_wins.pop(mid, None)
     for mid in [m for m in _chg if m not in fresh]:
@@ -450,7 +507,8 @@ def items(st):
         if ev["id"] in live:
             out.append(_brief(live[ev["id"]], "live"))
         elif ev["id"] in ended:
-            out.append(_brief(ended[ev["id"]][1], "break"))
+            gb = ended[ev["id"]][1]
+            out.append({**_brief(gb, "break"), "winner": map_winner(gb["id"], gb)})
         else:
             try:
                 start = datetime.fromisoformat(ev["starts_at"])
@@ -497,7 +555,8 @@ def live_match(mid: str, request: Request):
     if ended and g.get("live"):  # карта закончилась — live-рынки закрыты
         g = {**g, "live": {**g["live"], "open": False, "reason": "Карта завершена", "suspended": False,
                            "markets": [{**m, "open": False, "odds": None, "reason": "Карта завершена"} for m in g["live"]["markets"]]}}
-    return {**_meta(st), "game": g, "ended": ended, "history": _hist.get(mid, [])}
+    return {**_meta(st), "game": g, "ended": ended, "history": _hist.get(mid, []),
+            "winner": map_winner(mid, g, allow_net=True) if ended else None}
 
 
 @router.get("/count")

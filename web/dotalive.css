@@ -206,3 +206,12 @@ html.lite .dl-dot { animation: none; box-shadow: 0 0 6px rgba(239, 68, 68, .8); 
 .dl-probe-ta { width: 100%; height: 140px; margin-top: 8px; padding: 6px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; font: 10px/1.3 monospace; resize: vertical; }
 .dl-probe-hint { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
 .dl-fon-dbg { margin-top: 6px; font-size: 10.5px; color: var(--muted); word-break: break-word; }
+/* победитель завершённой карты */
+.dl-winner { margin: 10px auto 2px; padding: 8px 12px; border-radius: 12px; text-align: center; font-size: 13.5px; font-weight: 700;
+  background: linear-gradient(135deg, rgba(250, 204, 21, .18), rgba(46, 229, 157, .12)); border: 1px solid rgba(250, 204, 21, .35); }
+.dl-winner b { color: var(--gold, #facc15); }
+.dl-winner span { color: var(--muted); font-weight: 600; font-size: 12px; }
+.dl-winner.wait { background: rgba(255, 255, 255, .04); border-color: var(--line, rgba(255, 255, 255, .1)); color: var(--muted); font-weight: 600; }
+.dl-bt.dl-won small { color: var(--gold, #facc15); font-weight: 800; }
+.dl-bt.dl-won .dl-logo { box-shadow: 0 0 0 2px var(--gold, #facc15), 0 0 18px rgba(250, 204, 21, .45); }
+.dl-bt.dl-lost { opacity: .55; }

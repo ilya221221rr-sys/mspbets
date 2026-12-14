@@ -186,7 +186,10 @@
   const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
   function cardState(g) {
     if (g.state === 'soon') return `<span class="dl-live soon">⏳ ${new Date(g.starts_at) > Date.now() ? 'Начало в ' + hm(g.starts_at) : 'Ждём трансляцию'}</span>`;
-    if (g.state === 'break') return '<span class="dl-live brk">⏸ Карта завершена</span>';
+    if (g.state === 'break') {
+      const n = (g.radiant.series_wins || 0) + (g.dire.series_wins || 0) + 1;
+      return g.winner ? `<span class="dl-live brk">🏆 Карта ${n}: победа ${esc(g.winner.name)}</span>` : `<span class="dl-live brk">⏸ Карта ${n} завершена</span>`;
+    }
     return `<span class="dl-live"><span class="dl-dot"></span>${g.time > 0 ? clock(curTime(g)) : 'Драфт'}</span>`;
   }
 
@@ -407,7 +410,8 @@
 
   function renderMatch() {
     const d = DL.game; if (!d) return;
-    const g = d.game, ended = d.ended;
+    const g = d.game, ended = d.ended, win = ended ? d.winner : null;
+    const mapNo = (g.radiant.series_wins || 0) + (g.dire.series_wins || 0) + 1;
     const focused = document.activeElement && document.activeElement.id === 'dl-amt';
     slipEl.remove();
     body().innerHTML = `
@@ -415,11 +419,13 @@
       <div class="gcard dl-board${ended ? ' ended' : ''}">
         <div class="dl-league">${esc(g.league || 'Турнир')}${series(g) ? ' · ' + series(g) : ''}</div>
         <div class="dl-score">
-          <div class="dl-bt">${logo(g.radiant, 'r')}<b>${esc(tname(g.radiant, 'r'))}</b><small>Radiant</small></div>
+          <div class="dl-bt${win ? (win.side === 'r' ? ' dl-won' : ' dl-lost') : ''}">${logo(g.radiant, 'r')}<b>${esc(tname(g.radiant, 'r'))}</b><small>${win && win.side === 'r' ? '🏆 Победа' : 'Radiant'}</small></div>
           <div class="dl-mid"><div class="dl-big"><span class="r">${g.radiant.score}</span><i>:</i><span class="d">${g.dire.score}</span></div>
-            <div class="dl-clock" id="dl-clock">${ended ? 'Карта завершена' : g.time > 0 ? clock(curTime(g)) : 'Драфт'}</div></div>
-          <div class="dl-bt">${logo(g.dire, 'd')}<b>${esc(tname(g.dire, 'd'))}</b><small>Dire</small></div>
+            <div class="dl-clock" id="dl-clock">${ended ? `Карта ${mapNo} завершена` : g.time > 0 ? clock(curTime(g)) : 'Драфт'}</div></div>
+          <div class="dl-bt${win ? (win.side === 'd' ? ' dl-won' : ' dl-lost') : ''}">${logo(g.dire, 'd')}<b>${esc(tname(g.dire, 'd'))}</b><small>${win && win.side === 'd' ? '🏆 Победа' : 'Dire'}</small></div>
         </div>
+        ${ended ? (win ? `<div class="dl-winner">🏆 Карту ${mapNo} выиграла <b>${esc(win.name)}</b> <span>(${win.side === 'r' ? 'Radiant' : 'Dire'})</span></div>`
+          : '<div class="dl-winner wait">⏳ Победитель карты уточняется — появится, как только придут данные</div>') : ''}
         ${g.lead != null ? `<div class="dl-bar"><i style="width:${Math.max(4, Math.min(96, 50 + (g.lead / 20000) * 50)).toFixed(1)}%"></i></div><div class="dl-barl">${leadPill(g)}</div>` : ''}
         ${g.spectators ? `<div class="dl-spec">👁 ${fmt(g.spectators)} зрителей в клиенте</div>` : ''}
       </div>
