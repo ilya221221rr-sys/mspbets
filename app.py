@@ -210,7 +210,7 @@ def validate_init_data(init_data: str):
 
 def current_user(request: Request):
     init_data = request.headers.get("X-Telegram-Init-Data", "")
-    user = validate_init_data(init_data)
+    user = validate_init_data(init_data) or extras.webauth.session_user(init_data)  # + вход на сайте (extras/webauth.py)
     if user: return user
     raise HTTPException(status_code=401, detail="Откройте через Telegram")
 
@@ -347,6 +347,8 @@ async def on_photo(message: Message): await extras.support.bot_photo(message)
 
 @dp.callback_query(F.data == "sup_human")
 async def on_support_human_btn(callback: CallbackQuery): await extras.support.bot_human_cb(callback)
+
+dp.include_router(extras.webauth.bot_router())  # кнопки «вход на сайт» (extras/webauth.py)
 
 @dp.message(F.text & ~F.text.startswith("/"))
 async def on_plain_text(message: Message): await extras.support.bot_text(message)
