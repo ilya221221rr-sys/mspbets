@@ -1,0 +1,54 @@
+/* 📺 трансляции Dota 2 / CS2 (web/streams.js) — все классы с префиксом stm- */
+.stm-btn { width: 100%; margin-top: 8px; padding: 9px; border-radius: 11px; font-size: 12.5px; font-weight: 800; color: var(--text, #fff);
+  background: linear-gradient(90deg, rgba(255, 93, 122, .16), rgba(145, 70, 255, .14)); border: 1px solid rgba(255, 93, 122, .35);
+  display: flex; justify-content: center; gap: 6px; align-items: center; }
+.stm-btn b { color: var(--lose, #FF5D7A); }
+.stm-btn small { color: var(--muted); font-weight: 700; }
+.stm-btn:active { transform: scale(.98); }
+.stm-btn.stm-in { margin-top: 6px; }
+.stm-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #FF3B5C; box-shadow: 0 0 0 0 rgba(255, 59, 92, .6);
+  animation: stm-pulse 1.6s infinite; flex: none; }
+@keyframes stm-pulse { 70% { box-shadow: 0 0 0 7px rgba(255, 59, 92, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 59, 92, 0); } }
+
+/* док под шапкой: выше нижнего меню и купона, ниже модальных окон (они открываются поверх эфира) */
+.stm-dock { position: fixed; left: 50%; transform: translateX(-50%); top: 0; z-index: 1500; width: 100%; max-width: 520px;
+  background: #05060C; border-bottom: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0, 0, 0, .55); }
+.stm-dock.hidden, .stm-spacer.hidden { display: none; }
+.stm-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000; }
+.stm-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.stm-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px;
+  text-align: center; background: radial-gradient(circle at 50% 30%, rgba(124, 92, 255, .25), transparent 60%), #05060C; }
+.stm-empty b { font-size: 15px; }
+.stm-empty small { color: var(--muted); font-size: 12.5px; max-width: 320px; }
+.stm-empty .btn { width: auto; padding: 10px 16px; }
+.stm-bar { display: flex; align-items: center; gap: 6px; padding: 7px 8px 7px 12px; }
+.stm-title { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; font-size: 13px; }
+.stm-title b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stm-title small { color: var(--muted); font-weight: 700; white-space: nowrap; }
+.stm-ib { flex: none; width: 32px; height: 32px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text);
+  font-size: 13px; font-weight: 800; display: grid; place-items: center; }
+.stm-more { padding: 0 12px 9px; }
+.stm-langs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: none; }
+.stm-langs .chip { flex: none; }
+.stm-note { color: var(--muted); font-size: 11.5px; line-height: 1.4; }
+.stm-link { color: var(--primary-2); font-weight: 800; font-size: 11.5px; background: none; border: 0; padding: 0; }
+.stm-adm-t { margin-top: 8px; width: 100%; padding: 7px; border-radius: 10px; font-size: 12px; font-weight: 800; color: var(--gold);
+  background: rgba(255, 201, 60, .08); border: 1px dashed rgba(255, 201, 60, .4); }
+.stm-adm { display: grid; gap: 7px; margin-top: 8px; }
+.stm-adm.hidden { display: none; }
+.stm-adm-row { display: flex; gap: 6px; }
+.stm-adm-row input { flex: 1; min-width: 0; }
+.stm-adm-row select { width: 74px; flex: none; }
+.stm-adm-l { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.stm-adm-l span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stm-adm small { color: var(--muted); font-size: 11px; }
+
+/* свёрнутый: окошко в углу над нижним меню и купоном */
+.stm-dock.mini { left: auto; right: 10px; transform: none; top: auto !important; width: 216px; border-radius: 14px; overflow: hidden;
+  bottom: calc(var(--nav-h, 66px) + var(--safe-b, 0px) + 96px); border: 1px solid var(--line-2); }
+.stm-dock.mini .stm-more { display: none; }
+.stm-dock.mini .stm-bar { padding: 4px 4px 4px 8px; }
+.stm-dock.mini .stm-title { font-size: 11px; }
+.stm-dock.mini .stm-title small { display: none; }
+.stm-dock.mini .stm-ib { width: 26px; height: 26px; border-radius: 8px; font-size: 12px; }
+@media (min-width: 560px) { .stm-dock.mini { right: calc(50% - 250px); } }

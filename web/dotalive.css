@@ -162,6 +162,7 @@ html.lite .dl-dot { animation: none; box-shadow: 0 0 6px rgba(239, 68, 68, .8); 
 .dl-my-row em { font-style: normal; font-size: 11px; font-weight: 800; color: var(--muted); }
 .dl-my-row.won em { color: var(--win, #2EE59D); } .dl-my-row.lost em { color: var(--lose, #FF5D7A); }
 .dl-tag.bet { background: rgba(46, 229, 157, .15); color: var(--win, #2EE59D); }
+.dl-tag.stm { background: rgba(255, 93, 122, .15); color: var(--lose, #FF5D7A); }
 .dl-pin circle { stroke-width: .9; fill: #0b0f14; }
 .dl-pin.r > circle { stroke: #4ade80; } .dl-pin.d > circle { stroke: #f87171; }
 .dl-pin.dead { opacity: .45; } .dl-pin.dead image { filter: grayscale(1); }
