@@ -3,7 +3,7 @@ extras/powercards.py — карты усилений (MSP 4.0).
 
 У игрока инвентарь карт. Карту активируют перед ставкой или игрой:
   * «ставочные» (slot=sport) срабатывают на ПЕРВУЮ ставку на матч, сделанную после активации
-    (одинар, экспресс, рынок, экспресс+; ставки фрибетом не считаются);
+    (одинар, экспресс, рынок, экспресс+, live-ставки Dota 2 / CS2, доп. рынки киберспорта; ставки фрибетом не считаются);
   * «игровые» (slot=game) — на ПЕРВЫЙ раунд в любой игре, НАЧАТЫЙ после активации
     (поэтому нельзя активировать «×2» на верхнем этаже Башни и сразу забрать — раунд начат раньше);
   * «на час» (slot=timed) — действуют 60 минут.
@@ -240,8 +240,18 @@ def cancel(request: Request, body: dict = Body(...)):
 # --------------------------------------------------------------------------
 # Срабатывание карт (фоновая сверка)
 # --------------------------------------------------------------------------
+# live-ставки и доп. рынки киберспорта: пишут в журнал ref="event:<id>", как одинар; статусы won/lost/refund/cashed
+LIVE_TABLES = {"esm": "esm_bets", "dotalive": "dota_live_bets", "cslive": "cs_live_bets"}
+
+
 def _bet_state(conn, kind, bid):
     """(сумма, статус, выплата) ставки на матч."""
+    if kind in LIVE_TABLES:
+        r = one(conn, f"SELECT amount, status, payout FROM {LIVE_TABLES[kind]} WHERE id=?", (bid,))
+        if not r:
+            return None
+        status = "void" if r[1] == "refund" else r[1]       # возврат (карта/матч не состоялись) — как отмена матча
+        return (r[0], status, int(r[2] or 0) if status == "won" else 0)
     if kind == "single":
         r = one(conn, "SELECT points, locked_odds, status FROM predictions WHERE id=?", (bid,))
         return (r[0], r[2], core.pay(r[0], r[1]) if r[2] == "won" else 0) if r else None
@@ -265,7 +275,17 @@ def _find_bet(conn, uid, ref, stake, since):
         if r:
             return "single", r[0]
         r = one(conn, "SELECT id FROM market_bets WHERE user_id=? AND event_id=? AND amount=? AND created_at>=? ORDER BY id LIMIT 1", (uid, eid, stake, since))
-        return ("market", r[0]) if r else None
+        if r:
+            return "market", r[0]
+        for kind, tbl in LIVE_TABLES.items():   # live-ставки Dota 2 / CS2 и доп. рынки киберспорта
+            try:
+                r = one(conn, f"SELECT id FROM {tbl} WHERE user_id=? AND event_id=? AND amount=? AND created_at>=? ORDER BY id LIMIT 1",
+                        (uid, eid, stake, since))
+            except Exception:                   # таблицы ещё нет (старая база)
+                r = None
+            if r:
+                return kind, r[0]
+        return None
     r = one(conn, "SELECT id FROM bets WHERE user_id=? AND amount=? AND created_at>=? ORDER BY id LIMIT 1", (uid, stake, since))
     return ("express", r[0]) if r else None
 
