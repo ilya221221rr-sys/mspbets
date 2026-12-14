@@ -10,6 +10,9 @@ extras/dotabet.py — 📈 Live-ставки на матчи Dota 2 из лен�
   живых башен по ярусам, бараков (мега-крипы), убийств и Аегиса; вероятность матча = текущая карта + счёт серии + будущие
   карты по прематч-силе. Маржа 8%, кэфы округляются по шагам (меньше «дрожания»). Коэффициенты модели подобраны вручную.
 
+ВАЖНО: по умолчанию выключено (DOTABET_ENABLED=1 — включить) — см. комментарий у ENABLED: задержка DotaTV на турнирах
+5–15 минут, официальный стрим её не имеет. Пока нет источника быстрых кэфов, live-ставки закрыты; просмотр матча работает.
+
 Приём ставки — в два шага с задержкой 5 с (DOTABET_DELAY): /bet/start запоминает кэф, /bet/confirm через 5 с проверяет
 свежие данные: кэф тот же или выше → ставка принята по текущему кэфу; ниже → «Кэф изменился», нужно подтвердить заново.
 Рынок приостанавливается на 15 с после резкого события (большой скачок золота, драка 3+ убийства, пал барак или T3/T4,
@@ -38,6 +41,11 @@ from .core import all_, auth, db, money, now_iso, one, touch_user, user_lock
 log = logging.getLogger("mspbets.dotabet")
 router = APIRouter(prefix="/api/v2/dotalive")
 
+# Выключатель: данные Steam приходят с задержкой DotaTV, которую ставит организатор (на турнирах 5–15 минут), а официальная
+# трансляция идёт почти без задержки — по такой модели зритель стрима выигрывает наверняка. Поэтому по умолчанию live-ставки
+# закрыты (DOTABET_ENABLED=1 — включить); и даже включённые закрываются, если Steam сообщает задержку больше DOTABET_MAX_DELAY.
+ENABLED = os.getenv("DOTABET_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
+MAX_DELAY = int(os.getenv("DOTABET_MAX_DELAY", "120"))
 MAX_BET = int(os.getenv("DOTABET_MAX", "10000000"))
 MIN_BET = 100
 DELAY = float(os.getenv("DOTABET_DELAY", "5"))
@@ -229,8 +237,13 @@ def price(g, ev, swap, now=None):
         p_match = p_map * series_p(need - wr - 1, need - wd, pf_r) + (1 - p_map) * series_p(need - wr, need - wd - 1, pf_r)
 
     reason = None
-    if g.get("source") != "steam" or not g.get("detailed"):
+    delay = int(g.get("delay") or 0)
+    if not ENABLED:
+        reason = "Live-ставки временно закрыты: данные отстают от трансляции"
+    elif g.get("source") != "steam" or not g.get("detailed"):
         reason = "Live-ставки — только при полных данных Steam"
+    elif delay > MAX_DELAY:
+        reason = f"Данные отстают от трансляции на {round(delay / 60)} мин — live-ставки закрыты"
     elif g.get("time", 0) > 0 and now - st["tchange"] > STALE_S:
         reason = "Пауза в игре или данные не обновляются"
     elif _t4_dead(g["radiant"]) or _t4_dead(g["dire"]):

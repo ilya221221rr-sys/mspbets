@@ -13,6 +13,7 @@ extras/wave1.py — подключение «первой волны» MSP 3.0:
   * vfoot.py      — «Виртуальный футбол»: мгновенный матч реальных клубов с трансляцией;
   * dotalive.py   — 🔴 «Dota 2 Live»: просмотр идущих турнирных матчей (счёт, золото, герои, предметы, карта);
   * dotabet.py    — 📈 live-ставки на Dota 2 из ленты (кэфы каждые ~5 с, приём с задержкой 5 с, расчёт в фоновой сверке);
+  * oddsprobe.py  — 🔧 проверка источников live-кэфов букмекеров с сервера (только админ);
   * deposits.py   — «Вклады»: PTS под процент на 3 / 7 / 14 дней (выплата — в фоновой сверке).
 
 Подключается из extras/__init__.py тремя вызовами: wave1.init(), wave1.register(app), wave1.scheduler().
@@ -26,14 +27,14 @@ import time
 
 from fastapi import APIRouter, Request
 
-from . import accaperks, betcards, comeback, core, deposits, dotabet, dotalive, freebets, newgames, penalty, plus, seasonpass, tower, vfoot, xpcurve
+from . import accaperks, betcards, comeback, core, deposits, dotabet, dotalive, oddsprobe, freebets, newgames, penalty, plus, seasonpass, tower, vfoot, xpcurve
 from .core import auth, db
 
 log = logging.getLogger("mspbets.wave1")
 router = APIRouter(prefix="/api/v2/wave1")
 
 ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router, newgames.router,
-           penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router)
+           penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router)
 SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *newgames.SCHEMA, *xpcurve.SCHEMA,
           *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA]
 TICK = 60

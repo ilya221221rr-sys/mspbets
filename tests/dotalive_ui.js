@@ -1,6 +1,6 @@
 // UI-проверка «Dota 2 Live» (jsdom).
 // Запуск (свежая база, ответ Steam из файла):
-//   LOCAL_DB=/tmp/ui/D.db PLUS_BG=0 DOTALIVE_FIXTURE=tests/fixtures/dotalive_steam.json python tests/serve_local.py,
+//   LOCAL_DB=/tmp/ui/D.db PLUS_BG=0 DOTABET_ENABLED=1 DOTALIVE_FIXTURE=tests/fixtures/dotalive_steam.json python tests/serve_local.py,
 //   затем LOCAL_DB=/tmp/ui/D.db NODE_PATH=/tmp/ui/node_modules node tests/dotalive_ui.js
 const { JSDOM, VirtualConsole } = require('jsdom');
 const crypto = require('crypto');
@@ -76,7 +76,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('карточка 1: время 31:xx, лига, BO3 и серия 1:0, счёт 24:17', /31:\d\d/.test(cards[0].textContent) && /BO3 · серия 1:0/.test(cards[0].textContent) && /24\s*:\s*17/.test(cards[0].querySelector('.dl-sc').textContent), cards[0].textContent.replace(/\s+/g, ' '));
   check('карточка 1: по 5 иконок героев и плашка преимущества', cards[0].querySelectorAll('.dl-heroes img.dl-hico').length === 10 && !!cards[0].querySelector('.dl-lead'));
   check('карточка 2: «Драфт», 3 выбранных героя из 10', /Драфт/.test(cards[1].textContent) && cards[1].querySelectorAll('img.dl-hico').length === 3);
-  check('подпись источника: Steam, задержка ~2 мин, список — каждые 15 с', /Данные: Steam · задержка трансляции ~2 мин · обновление каждые 15 с/.test($('dl-body').textContent));
+  check('подпись источника: Steam, задержку задаёт организатор, список — каждые 15 с', /Данные: Steam · задержку данных задаёт организатор турнира \(обычно 2–15 мин\) · обновление каждые 15 с/.test($('dl-body').textContent));
+  check('кнопки проверки источников кэфов у обычного игрока нет', !d.querySelector('[data-action="dl-probe"]'));
 
   console.log('\n== Матч');
   cards[0].click(); await sleep(1200);
@@ -121,6 +122,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     && /^\d+\/\d+\/\d+$/.test(rows[0].querySelector('.dl-pl-num b').textContent) && rows[0].querySelectorAll('img.dl-item').length === 5 && rows[0].querySelectorAll('i.dl-item.empty').length === 1, rows[0].textContent.replace(/\s+/g, ' '));
   check('павший игрок отмечен (☠ 23 с)', rows[6].classList.contains('dead') && /☠ 23 с/.test(rows[6].textContent));
   check('без примечания «нет подробной статистики»', !/подробная статистика игроков не передаётся/.test(body.textContent));
+  check('экран матча: реальная задержка из Steam (~2 мин), без плашки «отстают» при 2 минутах', /задержка данных ~2 мин \(задаёт организатор турнира\)/.test(body.textContent) && !body.querySelector('.dl-lag'));
   check('экран матча: «обновление каждые 5 с» (частота от сервера)', /обновление каждые 5 с/.test(body.textContent), body.querySelector('.rtp-note:last-child') && body.querySelector('.rtp-note:last-child').textContent);
   const r0 = w.__mreq;
   await sleep(5600);
