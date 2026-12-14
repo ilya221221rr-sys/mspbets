@@ -155,7 +155,7 @@ for p in sb["dire"]["players"]:
     p["net_worth"] += 900
 json.dump(s2, open(tmp, "w"))
 DLV.FIXTURE = tmp
-check("кеш держит 15 с", c.get("/api/v2/dotalive/match/8123456789", headers=H).json()["game"]["radiant"]["score"] == 24)
+check("кеш держит 5 с", c.get("/api/v2/dotalive/match/8123456789", headers=H).json()["game"]["radiant"]["score"] == 24)
 DLV._state["t"] -= 100
 m = c.get("/api/v2/dotalive/match/8123456789", headers=H).json()
 check("после TTL — новые данные: 26 убийств, вторая точка графика", m["game"]["radiant"]["score"] == 26 and [p[0] for p in m["history"]] == [1874, 1904], m["history"])
@@ -195,6 +195,10 @@ with core.db() as conn:
     E4 = ev("Nigma — Heroic", now - timedelta(minutes=90), "closed")   # давно начался, данных нет — не показываем
 DLV._state["t"] -= 100
 d = c.get("/api/v2/dotalive/list", headers=H).json()
+check("список матчей ленты кешируется минуту: новое событие ещё не видно", all(eid_of(g) != E3 for g in d["games"]))
+DLV._events["t"] -= 61
+DLV._state["t"] -= 100
+d = c.get("/api/v2/dotalive/list", headers=H).json()
 soon = [g for g in d["games"] if eid_of(g) == E3]
 check("матч ленты без трансляции (старт 5 мин назад) — карточка «скоро», без id, внизу списка",
       soon and soon[0]["state"] == "soon" and soon[0]["id"] is None and soon[0]["radiant"]["name"] == "Team Falcons" and d["games"][-1]["state"] == "soon", d["games"])
@@ -222,6 +226,32 @@ DLV._reset_for_tests()
 d = c.get("/api/v2/dotalive/list", headers=H).json()
 check("нет матчей в ленте — пустой список, Steam/OpenDota не запрашивались", d["total"] == 0 and not called and not d["error"])
 DLV.fetch = saved
+
+# частоты и кеш базы
+check("частоты по умолчанию: Steam 5 с, OpenDota 45 с, база 60 с", DLV.STEAM_TTL == 5 and DLV.OD_TTL == 45 and DLV.EVENTS_TTL == 60)
+with core.db() as conn:
+    conn.execute("UPDATE events SET status='closed' WHERE id=?", (E1,))  # Spirit — GG снова в ленте, идёт в Steam
+DLV.FIXTURE = STEAM
+DLV._reset_for_tests()
+qcount = []
+real_fe = DLV._feed_events
+DLV._feed_events = lambda: qcount.append(1) or real_fe()
+for _ in range(12):  # минута опроса раз в 5 с
+    DLV._state["t"] -= 6
+    d = c.get("/api/v2/dotalive/list", headers=H).json()
+check("12 обновлений Steam за «минуту» — к базе 1 запрос", len(qcount) == 1, len(qcount))
+check("ответ сообщает телефону частоту: refresh = 5 (Steam) — и в списке, и в матче",
+      d["live"] == 1 and d["refresh"] == 5 and c.get("/api/v2/dotalive/match/8123456789", headers=H).json()["refresh"] == 5, d)
+DLV._feed_events = real_fe
+fail_n = []
+DLV._feed_events = lambda: fail_n.append(1) or (_ for _ in ()).throw(RuntimeError("turso down"))
+DLV._events["t"] -= 61
+rows_before = list(DLV._events["rows"])
+check("база недоступна — работаем со старым списком матчей", DLV._cached_events() == rows_before and len(fail_n) == 1)
+check("повтор запроса к базе — примерно через 10 с", 0 < DLV.EVENTS_TTL - (time.time() - DLV._events["t"]) <= 11)
+DLV._feed_events = real_fe
+with core.db() as conn:
+    conn.execute("UPDATE events SET status='settled' WHERE sport='Dota 2'")
 
 # OpenDota
 with core.db() as conn:
