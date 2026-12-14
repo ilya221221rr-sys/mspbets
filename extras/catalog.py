@@ -218,7 +218,11 @@ CS2_CASES = [
     ),
 ]
 
-ALL_CASES = CASES + DOTA_CASES + CS2_CASES
+try:  # новые дорогие кейсы (extras/cases_new.py); при загрузке файла без пакета (tools/) — без них
+    from .cases_new import NEW_CASES, rarity_rel
+except ImportError:
+    NEW_CASES, rarity_rel = [], None
+ALL_CASES = CASES + DOTA_CASES + CS2_CASES + NEW_CASES
 
 
 def rarity_for(price, case_price):
@@ -298,7 +302,8 @@ def build():
         for i, (raw, price, w) in enumerate(zip(case["items"], prices, weights), start=1):
             if case.get("real"):
                 name, _usd, img = raw
-                items.append(dict(name=name, icon="", price=price, weight=w, rarity=rarity_abs(price),
+                items.append(dict(name=name, icon="", price=price, weight=w,
+                                  rarity=rarity_rel(price, case["price"], case["rarity_rel"]) if case.get("rarity_rel") else rarity_abs(price),
                                   slug=f"c{ci}_{i}", image=f"/web/{case.get('dir', 'dota')}/{img}.webp"))
             else:
                 name, icon, _mult = raw
