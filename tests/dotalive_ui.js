@@ -18,6 +18,7 @@ for title, m, st, lg in (('Gaimin Gladiators — Spirit', -40, 'closed', 'PGL Wa
     cur = c.execute("INSERT INTO events (sport, title, starts_at, status, odds_1, odds_x, odds_2, created_at) VALUES ('Dota 2',?,?,?,1.8,NULL,2.0,?)", (title, f(m), st, f(0)))
     h, a = title.split(' — ')
     c.execute("INSERT INTO feed_events (event_id, source, ext_id, league, sport_path, home, away, starts_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)", (cur.lastrowid, 'panda', 'ps:dota2:%d' % cur.lastrowid, lg, 'panda/dota2', h, a, f(m), f(0)))
+c.execute("UPDATE users SET balance=50000000 WHERE user_id=7801")
 c.commit()`;
   execSync(`${PY} -c "${code.replace(/"/g, '\\"')}"`);
 }
@@ -87,6 +88,32 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const st = body.querySelector('.dl-stats').textContent;
   check('статистика: башни 8/11, бараки 6/6, Рошан через 5:12', /8\/11/.test(st) && /6\/6/.test(st) && /Рошан возродится через 5:12/.test(st), st.replace(/\s+/g, ' '));
   check('мини-карта: 10 героев, один павший с таймером 23', body.querySelectorAll('.dl-map .dl-pin').length === 10 && body.querySelectorAll('.dl-map .dl-pin.dead').length === 1 && /23/.test(body.querySelector('.dl-pin.dead text').textContent));
+  console.log('\n== Мини-карта патча 7.42a');
+  const mc = body.querySelector('.dl-mapcard');
+  check('картинка карты 7.42a с нашего сервера, подпись патча, время суток', mc && /\/web\/dotamap\/map_7\.42a\.webp$/.test(mc.querySelector('img.dl-mapimg').getAttribute('src'))
+    && /патч 7\.42a/.test(mc.querySelector('.dl-sub').textContent) && /день/.test(mc.querySelector('.dl-sub').textContent), mc && mc.querySelector('.dl-sub').textContent);
+  check('22 башни: у Radiant разрушено 3 (маска 1974), у Dire — 7 (маска 1796)', mc.querySelectorAll('.dl-b.tower').length === 22
+    && mc.querySelectorAll('.dl-b.tower.r.down').length === 3 && mc.querySelectorAll('.dl-b.tower.d.down').length === 7);
+  check('12 бараков: у Dire разрушено 2 (маска 51), 2 трона', mc.querySelectorAll('.dl-b.rax').length === 12 && mc.querySelectorAll('.dl-b.rax.down').length === 2
+    && mc.querySelectorAll('.dl-b.rax.d.down').length === 2 && mc.querySelectorAll('.dl-b.fort').length === 2 && !mc.querySelector('.dl-b.fort.threat'));
+  check('Рошан: 31-я минута, день → верхняя яма, убит, таймер 5:12', mc.querySelectorAll('.dl-o.rosh').length === 2 && mc.querySelectorAll('.dl-o.rosh.on').length === 1
+    && mc.querySelector('.dl-o.rosh.on.dead') && /5:12/.test(mc.querySelector('.dl-o.rosh.on').textContent) && /верхняя яма|убит/.test(mc.querySelector('.dl-maplegend').textContent));
+  check('Торментор — на противоположной стороне (справа снизу)', mc.querySelectorAll('.dl-o.torm.on').length === 1 && /Торментор · справа снизу/.test(mc.querySelector('.dl-maplegend').textContent));
+  check('аванпосты, Twin Gates, лотосы на карте', mc.querySelectorAll('.dl-o.outpost').length === 2 && mc.querySelectorAll('.dl-o.gate').length === 2 && mc.querySelectorAll('.dl-o.lotus').length === 2);
+
+  console.log('\n== Live-ставки');
+  const bc = body.querySelector('.dl-bet');
+  check('блок «📈 Live-ставки»: 2 рынка, 4 кнопки с кэфами, лимит 10 000 000', bc && bc.querySelectorAll('.dl-mk').length === 2 && bc.querySelectorAll('.dl-odd').length === 4
+    && /Победа на карте 2/.test(bc.textContent) && /Победа в матче \(BO3, live\)/.test(bc.textContent) && /10\s000\s000/.test(bc.textContent), bc && bc.textContent.replace(/\s+/g, ' '));
+  const odd = bc.querySelector('.dl-odd.r[data-m="map"]');
+  const oddVal = parseFloat(odd.querySelector('b').textContent);
+  check('кэф Spirit на карту — число > 1', oddVal > 1, odd.textContent);
+  odd.click(); await sleep(200);
+  const slip = () => body.querySelector('.dl-slip');
+  check('купон открылся: Team Spirit, кэф, поле суммы', slip() && /Team Spirit/.test(slip().textContent) && !!slip().querySelector('#dl-amt'));
+  const amt = slip().querySelector('#dl-amt'); amt.value = '250000'; amt.dispatchEvent(new w.Event('input'));
+  check('возможная выплата посчитана', /Возможная выплата: [\d\s]+ PTS/.test(slip().textContent));
+
   check('пики и баны: 10 пиков, 14 банов', body.querySelectorAll('.dl-draft .dl-hico.pick').length === 10 && body.querySelectorAll('.dl-draft .dl-hico.ban').length === 14);
   const rows = body.querySelectorAll('.dl-team .dl-pl');
   check('10 игроков', rows.length === 10, rows.length);
@@ -100,12 +127,22 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   check('через 5,6 с телефон сам запросил матч ещё раз (ровно 1 раз)', w.__mreq - r0 === 1, [r0, w.__mreq]);
   check('плашка «Матч из ленты ставок», ставки закрыты', /Матч из ленты ставок/.test(body.textContent) && /Приём ставок закрыт/.test(body.textContent));
   check('часы ушли вперёд', $('dl-clock').textContent !== c0, [c0, $('dl-clock').textContent]);
+  check('купон пережил автообновление: сумма 250000 на месте', slip() && slip().querySelector('#dl-amt').value === '250000');
+  const bal0 = M.state.me.balance;
+  slip().querySelector('[data-action="dl-place"]').click(); await sleep(700);
+  check('после «Поставить» — отсчёт «Принимаем ставку…»', slip() && /Принимаем ставку/.test(slip().textContent), slip() && slip().textContent.replace(/\s+/g, ' '));
+  await sleep(6500);
+  check('через 5 с ставка принята: купон закрыт, тост', !slip() && /Ставка принята/.test($('toast').textContent), $('toast').textContent);
+  check('баланс уменьшился на 250 000 (± награды за уровень)', M.state.me.balance <= bal0 - 250000 + 50000 && M.state.me.balance < bal0, [bal0, M.state.me.balance]);
+  check('«Мои live-ставки»: 1 ставка «В игре»', body.querySelectorAll('.dl-my-row.pending').length === 1 && /Team Spirit — победа \(карта 2\)/.test(body.querySelector('.dl-my').textContent));
 
   console.log('\n== Назад и драфт');
   d.querySelector('[data-action="dl-back"]').click(); await sleep(1000);
   check('«← Все матчи» вернул список', $$('#dl-body .dl-card').length === 3);
   $$('#dl-body .dl-card')[1].click(); await sleep(1000);
-  check('драфт: часы «Драфт», без полосы золота и карты', $('dl-clock').textContent === 'Драфт' && !body.querySelector('.dl-bar') && !body.querySelector('.dl-map'));
+  check('драфт: часы «Драфт», без полосы золота, карта со зданиями, но без героев', $('dl-clock').textContent === 'Драфт' && !body.querySelector('.dl-bar')
+    && body.querySelectorAll('.dl-map .dl-b.tower').length === 22 && !body.querySelector('.dl-map .dl-pin'));
+  check('драфт без скорборда (OpenDota-уровень данных) — live-ставок нет', /Live-ставки — только при полных данных Steam/.test(body.textContent) && !body.querySelector('.dl-odd'));
   check('драфт: состав по 5 игроков, «выбирает героя» у невыбравших', $$('#dl-body .dl-team .dl-pl').length === 10 && /выбирает героя/.test(body.textContent));
   check('драфт: примечание про подробную статистику', /подробная статистика игроков не передаётся/.test(body.textContent));
   check('драфт: ставки ещё открыты — кнопка «Поставить»', !!body.querySelector('[data-action="dl-bet"]'));

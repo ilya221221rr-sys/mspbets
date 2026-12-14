@@ -16,6 +16,9 @@ DOTALIVE_OD_TTL). Матчи ленты читаются из базы раз в
 остальные турнирные игры отбрасываются. Если в ленте нет идущих матчей, источник вообще не опрашивается.
 Между картами серии игра пропадает из выдачи Steam — матч остаётся в списке как «перерыв» с итогом карты.
 
+Live-ставки (рынки, кэфы, приём, расчёт) — extras/dotabet.py; кэфы считаются здесь же, при каждом обновлении кеша (g["live"]).
+Мини-карта — картинка и координаты объектов текущего патча: web/dotamap.js (tools/gen_dota_map.py).
+
 DOTALIVE_FIXTURE=путь.json — вместо сети читать ответ Steam или OpenDota из файла (для тестов).
 """
 import json
@@ -29,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 from fastapi import APIRouter, HTTPException, Request
 
+from . import dotabet
 from .core import all_, auth, db
 
 log = logging.getLogger("mspbets.dotalive")
@@ -55,6 +59,8 @@ _hist = {}                    # match_id → [(секунда игры, преи
 _events = {"t": 0.0, "rows": []}  # кеш матчей Dota 2 из ленты (запрос в базу раз в EVENTS_TTL)
 _seen = {}                    # event_id → когда по матчу ленты последний раз были live-данные
 _leagues = {"t": 0.0, "map": {}, "busy": False}
+_series = {}                  # event_id → {match_id: (сумма побед в серии на старте карты, {команда: (побед, имя)}, время)}
+_map_wins = {}                # match_id → (имя команды-победителя карты, когда узнали) — для расчёта live-ставок на карту
 
 
 # ------------------------------- разбор ответов -------------------------------
@@ -71,7 +77,7 @@ def _bits(v, mask):
 
 def _side(name=None, tid=None):
     return {"name": name or None, "id": _i(tid) or None, "score": 0, "series_wins": 0, "towers": None, "barracks": None,
-            "players": [], "picks": [], "bans": [], "net_worth": None}
+            "tower_mask": None, "barracks_mask": None, "players": [], "picks": [], "bans": [], "net_worth": None}
 
 
 def norm_steam(g):
@@ -89,10 +95,12 @@ def norm_steam(g):
     for side, key, team in ((rad, "radiant", 0), (dire, "dire", 1)):
         s = sb.get(key) or {}
         side["score"] = _i(s.get("score"))
-        if s.get("tower_state") is not None:
+        if s.get("tower_state") is not None:  # биты: верх T1–T3, центр T1–T3, низ T1–T3, две T4 у трона
             side["towers"] = _bits(s.get("tower_state"), 0x7FF)
-        if s.get("barracks_state") is not None:
+            side["tower_mask"] = _i(s.get("tower_state")) & 0x7FF
+        if s.get("barracks_state") is not None:  # биты: верх ближ./дальн., центр, низ
             side["barracks"] = _bits(s.get("barracks_state"), 0x3F)
+            side["barracks_mask"] = _i(s.get("barracks_state")) & 0x3F
         side["picks"] = [_i(x.get("hero_id")) for x in (s.get("picks") or []) if _i(x.get("hero_id"))]
         side["bans"] = [_i(x.get("hero_id")) for x in (s.get("bans") or []) if _i(x.get("hero_id"))]
         sp = s.get("players") or []
@@ -230,16 +238,16 @@ def _feed_events():
     now = datetime.now(timezone.utc)
     lo, hi = (now - timedelta(hours=8)).strftime(ISO), (now + timedelta(minutes=30)).strftime(ISO)
     with db() as conn:
-        rows = all_(conn, """SELECT e.id, e.title, e.status, e.starts_at, f.league, f.home_logo, f.away_logo
+        rows = all_(conn, """SELECT e.id, e.title, e.status, e.starts_at, f.league, f.home_logo, f.away_logo, e.odds_1, e.odds_2
                              FROM events e LEFT JOIN feed_events f ON f.event_id=e.id
                              WHERE e.sport=? AND e.status IN ('open', 'closed') AND e.starts_at BETWEEN ? AND ?
                              ORDER BY e.starts_at""", (SPORT, lo, hi))
     out = []
-    for eid, title, status, starts, league, hl, al in rows:
+    for eid, title, status, starts, league, hl, al, o1, o2 in rows:
         p = re.split(r"\s+[—–-]\s+", str(title or ""))
         if len(p) == 2:
             out.append({"id": eid, "title": title, "status": status, "starts_at": starts, "league": league,
-                        "home": p[0].strip(), "away": p[1].strip(), "home_logo": hl, "away_logo": al})
+                        "home": p[0].strip(), "away": p[1].strip(), "home_logo": hl, "away_logo": al, "odds_1": o1, "odds_2": o2})
     return out
 
 
@@ -324,6 +332,13 @@ def refresh(force=False):
             g["radiant"]["logo"] = ev["away_logo"] if swap else ev["home_logo"]
             g["dire"]["logo"] = ev["home_logo"] if swap else ev["away_logo"]
             _push_hist(g)
+            _track_series(ev["id"], g, now)
+            dotabet.observe(g, now)
+            try:
+                g["live"] = dotabet.price(g, ev, swap, now)
+            except Exception as e:  # модель не должна ломать просмотр
+                log.warning("dotabet price: %s", e)
+                g["live"] = None
             _seen[ev["id"]] = now
             fresh[g["id"]] = g
             order.append(g["id"])
@@ -331,11 +346,33 @@ def refresh(force=False):
             if mid not in fresh:
                 _ended[mid] = (now, g)
         _cleanup(now, fresh)
+        dotabet.forget(set(fresh))
         order.sort(key=lambda m: -fresh[m]["spectators"])
         st.update(t=now, games=fresh, order=order, events=events, source=src, error=err)
         return st
     finally:
         _lock.release()
+
+
+def _track_series(eid, g, now):
+    """Победитель прошлой карты серии: появилась новая игра того же матча, у одной из команд стало на победу больше."""
+    r, d = g["radiant"], g["dire"]
+    total = (r["series_wins"] or 0) + (d["series_wins"] or 0)
+    rec = _series.setdefault(eid, {})
+    if g["id"] in rec:
+        return
+    names = {norm_team(s["name"]): (s["series_wins"] or 0, s["name"]) for s in (r, d) if s["name"]}
+    for pmid, (ptotal, pnames, _) in rec.items():
+        if ptotal == total - 1 and pmid not in _map_wins:
+            for key, (wins, name) in names.items():
+                if key in pnames and wins == pnames[key][0] + 1:
+                    _map_wins[pmid] = (name, now)
+    rec[g["id"]] = (total, names, now)
+
+
+def map_winners():
+    """match_id → имя команды, выигравшей карту (что удалось вывести из эфира)."""
+    return {m: name for m, (name, _) in _map_wins.items()}
 
 
 def _cleanup(now, fresh):
@@ -345,6 +382,10 @@ def _cleanup(now, fresh):
         _hist.pop(mid, None)
     for eid in [e for e, t in _seen.items() if now - t > 12 * 3600]:
         _seen.pop(eid, None)
+    for eid in [e for e, rec in _series.items() if rec and now - max(t for _, _, t in rec.values()) > 24 * 3600]:
+        _series.pop(eid, None)
+    for mid in [m for m, (_, t) in _map_wins.items() if now - t > 48 * 3600]:
+        _map_wins.pop(mid, None)
 
 
 def _side_brief(s):
@@ -355,6 +396,7 @@ def _side_brief(s):
 def _brief(g, state="live"):
     return {"id": g["id"], "state": state, "league": g["league"], "time": g["time"], "lead": g["lead"], "best_of": g["best_of"],
             "spectators": g["spectators"], "detailed": g["detailed"], "event": g["event"],
+            "live_bet": bool(state == "live" and g.get("live") and any(m["open"] for m in g["live"]["markets"])),
             "radiant": _side_brief(g["radiant"]), "dire": _side_brief(g["dire"])}
 
 
@@ -416,6 +458,9 @@ def live_match(mid: str, request: Request):
         g, ended = _ended[mid][1], True
     if g is None:
         raise HTTPException(404, "Матч не найден или уже давно завершён")
+    if ended and g.get("live"):  # карта закончилась — live-рынки закрыты
+        g = {**g, "live": {**g["live"], "open": False, "reason": "Карта завершена", "suspended": False,
+                           "markets": [{**m, "open": False, "odds": None, "reason": "Карта завершена"} for m in g["live"]["markets"]]}}
     return {**_meta(st), "game": g, "ended": ended, "history": _hist.get(mid, [])}
 
 
@@ -433,4 +478,7 @@ def _reset_for_tests():
     _hist.clear()
     _seen.clear()
     _events.update(t=0.0, rows=[])
+    _series.clear()
+    _map_wins.clear()
+    dotabet._reset_for_tests()
 
