@@ -79,6 +79,10 @@ SCHEMA = [
         status TEXT NOT NULL DEFAULT 'pending', payout INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, settled_at TEXT)""",
     "CREATE INDEX IF NOT EXISTS idx_dlb_status ON dota_live_bets(status, market)",
     "CREATE INDEX IF NOT EXISTS idx_dlb_user ON dota_live_bets(user_id, event_id)",
+    # победитель карты по счёту карт в live-линии букмекера (без задержки DotaTV): winner — home / away ленты
+    """CREATE TABLE IF NOT EXISTS dota_map_results (
+        event_id INTEGER NOT NULL, map_no INTEGER NOT NULL, winner TEXT NOT NULL, source TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY (event_id, map_no))""",
 ]
 COLS = ("id, user_id, event_id, match_id, market, pick, side, team, label, map_no, best_of, wins_home, wins_away, game_time, "
         "amount, odds, status, payout, created_at, settled_at")
@@ -90,6 +94,8 @@ _pending = {}      # token → заявка на ставку (ждёт подт
 _plock = threading.Lock()
 _od_tried = {}     # match_id → когда последний раз спрашивали OpenDota
 _od_side = {}      # match_id → 'r' / 'd': кто выиграл карту по OpenDota
+_fon_series = {}   # событие ленты → (карты хозяина, карты гостя) — последний счёт карт в линии букмекера
+FRESH_S = 30       # расчёт: данные Dota 2 Live старше — освежить (если на экране никто не смотрит, кеш не обновляется)
 
 
 # ------------------------------- модель -------------------------------
@@ -253,6 +259,7 @@ def price(g, ev, swap, now=None):
     if SOURCE in ("fonbet", "auto"):
         from . import fonodds
         q = fonodds.quote(ev.get("id"), wr + wd + 1, now)
+        track_fon_series(ev.get("id"), q)
         if q["status"] == "ok" or SOURCE == "fonbet":
             return _price_fonbet(g, q, swap, bo, need, wr, wd)
 
@@ -475,6 +482,30 @@ def my_bets(request: Request, event_id: int = 0):
 
 
 # ------------------------------- расчёт -------------------------------
+def track_fon_series(eid, q):
+    """Счёт карт в линии вырос ровно на одну у одной команды → она выиграла эту карту (пишем в dota_map_results).
+    Линия букмекера идёт без задержки DotaTV, поэтому карта рассчитывается сразу после её окончания, а не когда
+    в Steam появится следующая карта серии (перерыв + задержка трансляции — 10–20 мин; у последней карты — никогда)."""
+    if not eid or not q or q.get("status") != "ok" or not q.get("series"):
+        return None
+    from .cslive import _map_winner
+    s1, s2 = q["series"]
+    cur = (s2, s1) if q.get("swap") else (s1, s2)           # (хозяин ленты, гость ленты)
+    prev = _fon_series.get(eid)
+    _fon_series[eid] = cur
+    w = _map_winner(prev, cur)
+    if not w:
+        return None
+    try:
+        with db() as conn:
+            conn.execute("INSERT OR IGNORE INTO dota_map_results (event_id, map_no, winner, source, created_at) VALUES (?,?,?,?,?)",
+                         (eid, w[0], w[1], "fonbet", now_iso()))
+        log.info("dotabet: карта %s матча %s — победа %s (счёт карт в линии %s → %s)", w[0], eid, w[1], prev, cur)
+    except Exception as e:
+        log.warning("dotabet map result: %s", e)
+    return w
+
+
 def od_map_winner(match_id):
     """'r' / 'd' — кто выиграл карту по OpenDota, None — ещё нет данных."""
     r = requests.get(OD_MATCH.format(int(match_id)), timeout=12, headers={"User-Agent": "MSPBETS/1.0"})
@@ -491,9 +522,12 @@ def _age(b, now):
         return 0
 
 
-def _map_result(b, ev, now, live_ids, map_wins):
+def _map_result(b, ev, now, live_ids, map_wins, res_map=None):
     """'won' / 'lost' / 'refund' / None (пока неизвестно) для ставки на карту."""
     from . import dotalive
+    fw = (res_map or {}).get((b["event_id"], int(b["map_no"])))
+    if fw in ("home", "away"):                 # (0) счёт карт в линии букмекера — сразу после окончания карты
+        return "won" if fw == b["pick"] else "lost"
     w = map_wins.get(b["match_id"])           # (1) следующая карта серии в Steam: у кого прибавилась победа
     if w:
         return "won" if dotalive.same_team(w, b["team"]) else "lost"
@@ -547,13 +581,34 @@ def settle(limit=300):
                 evs[eid] = {"id": e[0], "title": e[1], "status": e[2], "result": e[3]}
     if not rows:
         return 0
+    # Идёт карта со ставками, а Dota 2 Live никто не открывал — кеш устарел: без этого не видно ни счёта карт
+    # в линии, ни следующей карты в Steam, а «живой» список игр застывает (и до OpenDota очередь не доходит).
+    need = {(b["event_id"], int(b["map_no"])) for b in rows
+            if b["market"] == "map" and (evs.get(b["event_id"]) or {}).get("status") != "settled"}
+    if need and time.time() - (dotalive._state.get("t") or 0) > FRESH_S:
+        try:
+            dotalive.refresh()
+        except Exception as e:
+            log.warning("dotabet refresh in settle: %s", e)
+    if need and SOURCE != "model":   # счёт карт в линии — и когда игра уже ушла из Steam (маленькая задержка DotaTV)
+        try:
+            from . import fonodds
+            fonodds.update(dotalive._cached_events(), sorted(need))
+            for eid, n in sorted(need):
+                track_fon_series(eid, fonodds.quote(eid, n))
+        except Exception as e:
+            log.warning("dotabet fonbet in settle: %s", e)
+    with db() as conn:
+        marks = ",".join("?" * len(evs)) or "0"
+        res_map = {(r[0], r[1]): r[2] for r in all_(conn, f"SELECT event_id, map_no, winner FROM dota_map_results WHERE event_id IN ({marks})",
+                                                     tuple(evs))} if evs else {}
     now = datetime.now(timezone.utc)
     live_ids = set(dotalive._state["games"])
     map_wins = dotalive.map_winners()
     n, notes = 0, []
     for b in rows:
         ev = evs.get(b["event_id"])
-        res = _map_result(b, ev, now, live_ids, map_wins) if b["market"] == "map" else _match_result(b, ev, now)
+        res = _map_result(b, ev, now, live_ids, map_wins, res_map) if b["market"] == "map" else _match_result(b, ev, now)
         if not res:
             continue
         pay = core.pay(b["amount"], b["odds"]) if res == "won" else b["amount"] if res == "refund" else 0
@@ -580,6 +635,7 @@ def settle(limit=300):
 
 
 def _reset_for_tests():
+    _fon_series.clear()
     _evs.clear()
     _mem.clear()
     _pending.clear()

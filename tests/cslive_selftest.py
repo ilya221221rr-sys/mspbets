@@ -471,7 +471,7 @@ def fon3(path, params, timeout):
                                                         {"id": 502, "parentId": 500, "level": 2, "name": "2-я карта"}],
                 "customFactors": [{"e": 500, "factors": [{"f": 921, "v": D["o"][0]}, {"f": 923, "v": D["o"][1]}]},
                                   {"e": 502, "factors": [{"f": 921, "v": 1.7}, {"f": 923, "v": 2.1}]}],
-                "eventMiscs": [{"id": 500, "score1": 1, "score2": 0}]}, 500
+                "eventMiscs": [{"id": 500, "score1": D.get("series", (1, 0))[0], "score2": D.get("series", (1, 0))[1]}]}, 500
     if eid == 600:
         D["n600"] += 1
     return fon_get(path, params, timeout)
@@ -523,6 +523,41 @@ check("…а перед ставкой (force) — опрашивается ср
 FO._feeds["cs"] = [ev_cs2, {"id": 1, "home": "A", "away": "B"}]
 FO.update([ev_cs2], [], kind="cs", register=False)
 check("разовый опрос одного матча (приём ставки CS2) не урезает список матчей для поиска в линии", len(FO._feeds["cs"]) == 2)
+
+# ====================================================================== расчёт ставок на карту Dota по линии
+print("\n== Dota: ставка на карту рассчитывается сразу после карты (счёт карт в линии)")
+# лента: «Gaimin Gladiators — Spirit», у букмекера team1 = Team Spirit → swap; счёт карт в линии 1:0 = Spirit ведёт
+B._reset_for_tests()
+D.update(series=(1, 0), slow=0)
+
+
+def add_map_bet(pick, team):
+    with core.db() as conn:
+        conn.execute("""INSERT INTO dota_live_bets (user_id, event_id, match_id, market, pick, side, team, label, map_no, best_of,
+                        wins_home, wins_away, amount, odds, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     (UID, E_D, "8123456789", "map", pick, "r" if pick == "away" else "d", team, f"{team} — победа (карта 2)", 2, 3, 0, 1,
+                      100_000, 2.0, core.now_iso()))
+        return conn.execute("SELECT max(id) FROM dota_live_bets").fetchone()[0]
+
+
+b_home, b_away = add_map_bet("home", "Gaimin Gladiators"), add_map_bet("away", "Team Spirit")
+st_of = lambda i: sql("select status from dota_live_bets where id=?", (i,), fetch=True)[0][0]
+DLV._state["t"] = time.time() - 600            # Dota 2 Live давно никто не открывал
+B.settle()
+check("никто не смотрит Dota 2 Live — расчёт сам освежил данные (Steam + линия)", time.time() - DLV._state["t"] < 30, time.time() - DLV._state["t"])
+check("карта ещё идёт (счёт карт в линии не менялся) — ставки ждут", st_of(b_home) == "pending" and st_of(b_away) == "pending")
+D["series"] = (1, 1)                            # Gaimin (team2 у букмекера = хозяин ленты) взял карту 2
+w0 = kind_sum(UID, "win")
+B.settle()
+check("счёт карт в линии 1:0 → 1:1: карту 2 взял хозяин ленты — ставка на него выиграла, на гостя проиграла",
+      st_of(b_home) == "won" and st_of(b_away) == "lost" and kind_sum(UID, "win") - w0 == 200_000, (st_of(b_home), st_of(b_away)))
+check("результат карты записан (dota_map_results, источник fonbet)",
+      sql("select winner, source from dota_map_results where event_id=? and map_no=2", (E_D,), fetch=True) == [("home", "fonbet")])
+check("Steam ещё показывает карту 2 (задержка DotaTV), а ставка уже рассчитана", "8123456789" in DLV._state["games"])
+# скачок счёта сразу на 2 карты (пропустили промежуточный) — не угадываем
+B._reset_for_tests()
+B.track_fon_series(E_D, {"status": "ok", "series": (0, 0), "swap": True})
+check("счёт вырос сразу на две карты — победителя не выдумываем", B.track_fon_series(E_D, {"status": "ok", "series": (1, 1), "swap": True}) is None)
 B.SOURCE = "model"
 
 print(f"\nИтого: {OK} ✓, {FAIL} ✗")
