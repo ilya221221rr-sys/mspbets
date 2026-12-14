@@ -112,21 +112,36 @@ with core.db() as conn:
     E2 = ev("BetBoom — Tundra", now + timedelta(minutes=20), "open", "PGL Wallachia")
     ev("Spirit — Gaimin Gladiators", now - timedelta(days=2), "settled")  # старый — не связывать
 eid_of = lambda gm: (gm.get("event") or {}).get("id")
+ids_of = lambda d: [g["id"] for g in d["games"]]
 
+print("\n== Связь игры с лентой (без сети)")
+evs = [{"id": 1, "home": "Spirit", "away": "Gaimin Gladiators"}, {"id": 2, "home": "Xtreme Gaming", "away": "Tundra"}]
+gm = lambda r, d: {"radiant": {"name": r}, "dire": {"name": d}}
+check("обе команды совпали", DLV.link(gm("Team Spirit", "Gaimin Gladiators"), evs)[0]["id"] == 1)
+e, swap = DLV.link(gm("Tundra Esports", "XG"), evs)
+check("одна команда точно (Tundra) и других матчей с ней нет → связали, порядок обратный", e and e["id"] == 2 and swap, (e, swap))
+check("чужой матч (Liquid — OG) не связан", DLV.link(gm("Team Liquid", "OG"), evs)[0] is None)
+evs2 = evs + [{"id": 3, "home": "Tundra", "away": "OG"}]
+check("команда в двух событиях ленты, вторая не совпала → не угадываем", DLV.link(gm("Tundra Esports", "XG"), evs2)[0] is None)
+
+print("\n== API: только матчи из ленты")
 DLV.FIXTURE = STEAM
 DLV._reset_for_tests()
 check("без авторизации — 401", c.get("/api/v2/dotalive/list").status_code in (401, 403))
 r = c.get("/api/v2/dotalive/list", headers=H)
 d = r.json()
-check("список: 200, источник steam, 2 турнирные игры", r.status_code == 200 and d["source"] == "steam" and d["total"] == 2 and len(d["games"]) == 2, d)
+check("список: 200, источник steam, 2 матча из ленты", r.status_code == 200 and d["source"] == "steam" and d["total"] == 2 and d["live"] == 2, d)
+check("Team Liquid — OG (99 000 зрителей, но нет в ленте) не показан", "8123456791" not in ids_of(d) and "8123456791" not in DLV._state["games"], ids_of(d))
+check("рассчитанный старый матч Spirit — GG не попал в события", all(e["status"] != "settled" for e in DLV._state["events"]) and len(DLV._state["events"]) == 2)
+check("чужой матч не открывается по прямой ссылке — 404", c.get("/api/v2/dotalive/match/8123456791", headers=H).status_code == 404)
 top = d["games"][0]
-check("связанные с лентой — первыми", top["id"] == "8123456789" and eid_of(top) == E1, top)
+check("порядок по зрителям, у всех есть событие ленты", top["id"] == "8123456789" and eid_of(top) == E1 and all(eid_of(g) for g in d["games"]), top)
 check("связь при обратном порядке: логотип ушёл нужной команде (GG — Dire)", top["dire"]["logo"] == "https://x/gg.png" and top["radiant"]["logo"] is None, top)
 check("лига взята из ленты", top["league"] == "PGL Wallachia")
-check("драфт BetBoom — Tundra связан с открытым событием", eid_of(d["games"][1]) == E2 and d["games"][1]["event"]["status"] == "open")
+check("драфт BetBoom — Tundra связан с открытым событием", eid_of(d["games"][1]) == E2 and d["games"][1]["event"]["status"] == "open" and d["games"][1]["state"] == "live")
 check("краткая карточка: 5 героев, без лишних деталей", top["radiant"]["heroes"] == [8, 74, 129, 86, 26] and "players" not in top["radiant"])
 cnt = c.get("/api/v2/dotalive/count", headers=H).json()
-check("счётчик для баннера: 2 матча, топ-матч", cnt["total"] == 2 and cnt["top"][0]["radiant"]["name"] == "Team Spirit")
+check("счётчик для баннера: 2 матча, 2 идут, топ-матч", cnt["total"] == 2 and cnt["live"] == 2 and cnt["top"][0]["radiant"]["name"] == "Team Spirit")
 m = c.get("/api/v2/dotalive/match/8123456789", headers=H).json()
 check("матч: полный скорборд, не завершён, 1 точка графика", m["game"]["detailed"] and not m["ended"] and len(m["history"]) == 1 and m["history"][0][0] == 1874)
 check("несуществующий матч — 404", c.get("/api/v2/dotalive/match/1", headers=H).status_code == 404)
@@ -146,16 +161,44 @@ m = c.get("/api/v2/dotalive/match/8123456789", headers=H).json()
 check("после TTL — новые данные: 26 убийств, вторая точка графика", m["game"]["radiant"]["score"] == 26 and [p[0] for p in m["history"]] == [1874, 1904], m["history"])
 check("преимущество в графике пересчитано", m["history"][1][1] == m["game"]["lead"] and m["history"][1][1] == m["history"][0][1] - 4500)
 
-# матч пропал из выдачи → «завершён», виден ещё 30 минут
+# карта закончилась (игра пропала из Steam) → матч остаётся в списке как «перерыв», открывается с итогом
 s3 = copy.deepcopy(s2); s3["result"]["games"] = s3["result"]["games"][1:]
 json.dump(s3, open(tmp, "w"))
 DLV._state["t"] -= 100
 d = c.get("/api/v2/dotalive/list", headers=H).json()
 m = c.get("/api/v2/dotalive/match/8123456789", headers=H).json()
-check("пропавший матч убран из списка, но открывается как «завершён» с итоговым счётом", d["total"] == 1 and m["ended"] and m["game"]["radiant"]["score"] == 26)
-DLV._ended["8123456789"] = (time.time() - 31 * 60, DLV._ended["8123456789"][1])
+brk = [g for g in d["games"] if g["id"] == "8123456789"]
+check("между картами матч в списке со статусом «перерыв» и счётом 26:17", d["total"] == 2 and d["live"] == 1 and brk and brk[0]["state"] == "break"
+      and brk[0]["radiant"]["score"] == 26 and d["games"][0]["state"] == "live", [(g["id"], g["state"]) for g in d["games"]])
+check("открывается как «карта завершена» с итоговым счётом", m["ended"] and m["game"]["radiant"]["score"] == 26)
+# следующая карта серии стартовала (новый match_id) → снова live, перерыв исчез
+s4 = copy.deepcopy(s2); g2m = s4["result"]["games"][0]; g2m["match_id"] = 8123459999; g2m["radiant_series_wins"] = 2
+g2m["scoreboard"]["duration"] = 60.0; g2m["scoreboard"]["radiant"]["score"] = 0; g2m["scoreboard"]["dire"]["score"] = 1
+json.dump(s4, open(tmp, "w"))
 DLV._state["t"] -= 100
-check("через 30 минут — 404", c.get("/api/v2/dotalive/match/8123456789", headers=H).status_code == 404)
+d = c.get("/api/v2/dotalive/list", headers=H).json()
+nx = [g for g in d["games"] if eid_of(g) == E1]
+check("следующая карта: одна карточка матча, live, новый id, серия 2:0", len(nx) == 1 and nx[0]["state"] == "live" and nx[0]["id"] == "8123459999" and nx[0]["radiant"]["series_wins"] == 2, nx)
+json.dump(s3, open(tmp, "w"))
+DLV._state["t"] -= 100
+c.get("/api/v2/dotalive/list", headers=H)
+for k in list(DLV._ended):
+    DLV._ended[k] = (time.time() - 31 * 60, DLV._ended[k][1])
+DLV._state["t"] -= 100
+d = c.get("/api/v2/dotalive/list", headers=H).json()
+check("через 30 минут после карты — 404 и матч ушёл из списка (старт был 40 мин назад, ждать нечего)",
+      c.get("/api/v2/dotalive/match/8123456789", headers=H).status_code == 404 and all(eid_of(g) != E1 for g in d["games"]), [(g["id"], g["state"]) for g in d["games"]])
+
+# «скоро»: матч из ленты начался по расписанию, трансляции ещё нет
+with core.db() as conn:
+    E3 = ev("Team Falcons — Aurora", now - timedelta(minutes=5), "closed", "BLAST Slam")
+    E4 = ev("Nigma — Heroic", now - timedelta(minutes=90), "closed")   # давно начался, данных нет — не показываем
+DLV._state["t"] -= 100
+d = c.get("/api/v2/dotalive/list", headers=H).json()
+soon = [g for g in d["games"] if eid_of(g) == E3]
+check("матч ленты без трансляции (старт 5 мин назад) — карточка «скоро», без id, внизу списка",
+      soon and soon[0]["state"] == "soon" and soon[0]["id"] is None and soon[0]["radiant"]["name"] == "Team Falcons" and d["games"][-1]["state"] == "soon", d["games"])
+check("старт 90 мин назад без данных — не показан", all(eid_of(g) != E4 for g in d["games"]))
 
 # ошибка источника: прежние данные остаются, повтор через ~10 с
 DLV.FIXTURE = ""
@@ -163,18 +206,30 @@ saved = DLV.fetch
 DLV.fetch = lambda: (None, None, "opendota: ConnectionError")
 DLV._state["t"] -= 100
 d = c.get("/api/v2/dotalive/list", headers=H).json()
-check("источник упал — отдаём последние данные без ошибки", d["total"] == 1 and not d["error"])
+check("источник упал — отдаём последние данные без ошибки", d["live"] == 1 and not d["error"], d)
 check("повтор запланирован примерно через 10 с", 0 < DLV.OD_TTL - (time.time() - DLV._state["t"]) <= 11 or 0 < DLV.STEAM_TTL - (time.time() - DLV._state["t"]) <= 11)
 DLV._reset_for_tests()
 d = c.get("/api/v2/dotalive/list", headers=H).json()
-check("упал с самого начала — пустой список с флагом ошибки", d["total"] == 0 and d["error"])
+check("упал с самого начала — нет live, флаг ошибки", d["live"] == 0 and d["error"], d)
+DLV.fetch = saved
+
+# в ленте нет идущих матчей → источник не дёргаем
+with core.db() as conn:
+    conn.execute("UPDATE events SET status='settled' WHERE sport='Dota 2'")
+called = []
+DLV.fetch = lambda: called.append(1) or (None, None, "x")
+DLV._reset_for_tests()
+d = c.get("/api/v2/dotalive/list", headers=H).json()
+check("нет матчей в ленте — пустой список, Steam/OpenDota не запрашивались", d["total"] == 0 and not called and not d["error"])
 DLV.fetch = saved
 
 # OpenDota
+with core.db() as conn:
+    ev("Natus Vincere — Aurora", now - timedelta(minutes=25), "closed")
 DLV.FIXTURE = OD
 DLV._reset_for_tests()
 d = c.get("/api/v2/dotalive/list", headers=H).json()
-check("OpenDota: 1 турнирная игра (паблик и завершённая отброшены), обновление 45 с", d["source"] == "opendota" and d["total"] == 1 and d["refresh"] == 45, d)
+check("OpenDota: 1 матч из ленты (паблик и завершённая отброшены), обновление 45 с", d["source"] == "opendota" and d["total"] == 1 and d["refresh"] == 45, d)
 m = c.get("/api/v2/dotalive/match/8123000001", headers=H).json()
 check("OpenDota: матч без деталей, график из radiant_lead", not m["game"]["detailed"] and m["history"] == [[1260, -3400]])
 

@@ -1,6 +1,6 @@
 /* ==========================================================
    MSPBETS — 🔴 «Dota 2 Live» (extras/dotalive.py).
-   Баннер над лентой матчей → список идущих турнирных матчей → экран матча:
+   Баннер над лентой матчей → список идущих матчей Dota 2 ИЗ ЛЕНТЫ СТАВОК → экран матча:
    счёт, время, серия, преимущество по золоту (график), башни/бараки/Рошан, мини-карта с героями,
    пики и баны, таблица игроков (K/D/A, добивания, золото, уровень, предметы).
    Данные обновляются каждые 15 секунд, пока экран открыт (сервер кеширует источник для всех).
@@ -84,8 +84,9 @@
       const d = await api('/api/v2/dotalive/count');
       if (!d.total) { banner.classList.add('hidden'); return; }
       const t = d.top[0];
-      banner.innerHTML = `<span class="dl-dot"></span><span class="dl-b-txt"><b>LIVE · Dota 2</b><small>${d.total} ${plural(d.total)} идут прямо сейчас</small></span>
-        ${t ? `<span class="dl-b-top">${esc(tname(t.radiant, 'r'))} <b>${t.radiant.score}:${t.dire.score}</b> ${esc(tname(t.dire, 'd'))}</span>` : ''}<span class="dl-b-go">›</span>`;
+      const sub = d.live ? `${d.live} ${plural(d.live)} из ленты идут прямо сейчас` : `${d.total} ${plural(d.total)} из ленты вот-вот начнутся`;
+      banner.innerHTML = `<span class="dl-dot"></span><span class="dl-b-txt"><b>LIVE · Dota 2</b><small>${sub}</small></span>
+        ${t ? `<span class="dl-b-top">${esc(tname(t.radiant, 'r'))} <b>${t.state === 'soon' ? 'vs' : t.radiant.score + ':' + t.dire.score}</b> ${esc(tname(t.dire, 'd'))}</span>` : ''}<span class="dl-b-go">›</span>`;
       banner.classList.remove('hidden');
     } catch (_) { /* баннер не обязателен */ }
   }
@@ -97,7 +98,7 @@
   const sec = document.createElement('section');
   sec.id = 'dotalive'; sec.className = 'panel hidden';
   sec.innerHTML = `<button class="back" type="button" data-tab="matches">← Матчи</button>
-    <div class="panel-head"><h2><span class="dl-dot"></span> Dota 2 Live</h2><p>Турнирные матчи прямо сейчас: счёт, золото, герои, предметы и карта</p></div>
+    <div class="panel-head"><h2><span class="dl-dot"></span> Dota 2 Live</h2><p>Матчи Dota 2 из ленты ставок в прямом эфире: счёт, золото, герои, предметы и карта</p></div>
     <div id="dl-body"></div>`;
   main.insertBefore(sec, $('history') || null);
   const body = () => $('dl-body');
@@ -107,21 +108,32 @@
     return `<div class="rtp-note">Данные: ${src} · задержка трансляции ~2 мин · обновление каждые ${Math.round(POLL / 1000)} с</div>`;
   }
 
+  const hm = (iso) => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' }); };
+  function cardState(g) {
+    if (g.state === 'soon') return `<span class="dl-live soon">⏳ ${new Date(g.starts_at) > Date.now() ? 'Начало в ' + hm(g.starts_at) : 'Ждём трансляцию'}</span>`;
+    if (g.state === 'break') return '<span class="dl-live brk">⏸ Карта завершена</span>';
+    return `<span class="dl-live"><span class="dl-dot"></span>${g.time > 0 ? clock(curTime(g)) : 'Драфт'}</span>`;
+  }
+
   function renderList() {
     const d = DL.list; if (!d) return;
     if (!d.games.length) {
-      body().innerHTML = `<div class="gcard dl-empty">${d.error ? '📡 Не удалось получить данные о матчах — пробуем ещё раз…' : '🌙 Сейчас турнирных матчей нет.<br>Загляни позже — здесь появятся все идущие игры.'}</div>${footer(d)}`;
+      body().innerHTML = `<div class="gcard dl-empty">${d.error ? '📡 Не удалось получить данные о матчах — пробуем ещё раз…' : '🌙 Сейчас нет идущих матчей Dota 2 из ленты ставок.<br>Как только начнётся матч, на который принимались ставки, он появится здесь.'}</div>${footer(d)}`;
       return;
     }
-    body().innerHTML = d.games.map((g) => `
-      <button type="button" class="gcard dl-card" data-action="dl-open" data-id="${esc(g.id)}">
-        <div class="dl-card-top"><span class="dl-live"><span class="dl-dot"></span>${g.time > 0 ? clock(curTime(g)) : 'Драфт'}</span>
-          <small>${esc(g.league || 'Турнир')}${series(g) ? ' · ' + series(g) : ''}</small>${g.event ? '<span class="dl-tag">в ленте</span>' : ''}</div>
+    body().innerHTML = d.games.map((g) => {
+      const soon = g.state === 'soon';
+      const tag = soon ? 'div' : 'button';
+      return `
+      <${tag} ${soon ? '' : `type="button" data-action="dl-open" data-id="${esc(g.id)}"`} class="gcard dl-card ${g.state}">
+        <div class="dl-card-top">${cardState(g)}<small>${esc(g.league || 'Dota 2')}${series(g) ? ' · ' + series(g) : ''}</small></div>
         <div class="dl-row"><span class="dl-tm">${logo(g.radiant, 'r')}<b>${esc(tname(g.radiant, 'r'))}</b></span>
-          <span class="dl-sc">${g.radiant.score}<i>:</i>${g.dire.score}</span>
+          <span class="dl-sc">${soon ? '<i>vs</i>' : `${g.radiant.score}<i>:</i>${g.dire.score}`}</span>
           <span class="dl-tm right"><b>${esc(tname(g.dire, 'd'))}</b>${logo(g.dire, 'd')}</span></div>
-        <div class="dl-heroes"><span>${(g.radiant.heroes || []).map((h) => heroIcon(h)).join('')}</span>${leadPill(g)}<span>${(g.dire.heroes || []).map((h) => heroIcon(h)).join('')}</span></div>
-      </button>`).join('') + footer(d);
+        ${soon ? '<div class="dl-soon-note">Матч из ленты ставок — данные появятся, как только стартует карта</div>'
+          : `<div class="dl-heroes"><span>${(g.radiant.heroes || []).map((h) => heroIcon(h)).join('')}</span>${leadPill(g)}<span>${(g.dire.heroes || []).map((h) => heroIcon(h)).join('')}</span></div>`}
+      </${tag}>`;
+    }).join('') + footer(d);
   }
 
   function graph(hist) {
@@ -185,7 +197,7 @@
   function eventCard(ev) {
     if (!ev) return '';
     const open = ev.status === 'open';
-    return `<div class="gcard dl-event"><span>🎯</span><div><b>Этот матч есть в ленте ставок</b><small>${open ? 'Приём ставок ещё открыт' : 'Приём ставок закрыт — расчёт автоматически после матча'}</small></div>
+    return `<div class="gcard dl-event"><span>🎯</span><div><b>Матч из ленты ставок</b><small>${open ? 'Приём ставок ещё открыт' : 'Приём ставок закрыт — расчёт автоматически после матча'}</small></div>
       ${open ? `<button type="button" class="btn btn-primary" data-action="dl-bet" data-id="${ev.id}">Поставить</button>` : ''}</div>`;
   }
 
@@ -199,7 +211,7 @@
         <div class="dl-score">
           <div class="dl-bt">${logo(g.radiant, 'r')}<b>${esc(tname(g.radiant, 'r'))}</b><small>Radiant</small></div>
           <div class="dl-mid"><div class="dl-big"><span class="r">${g.radiant.score}</span><i>:</i><span class="d">${g.dire.score}</span></div>
-            <div class="dl-clock" id="dl-clock">${ended ? 'Матч завершён' : g.time > 0 ? clock(curTime(g)) : 'Драфт'}</div></div>
+            <div class="dl-clock" id="dl-clock">${ended ? 'Карта завершена' : g.time > 0 ? clock(curTime(g)) : 'Драфт'}</div></div>
           <div class="dl-bt">${logo(g.dire, 'd')}<b>${esc(tname(g.dire, 'd'))}</b><small>Dire</small></div>
         </div>
         ${g.lead != null ? `<div class="dl-bar"><i style="width:${Math.max(4, Math.min(96, 50 + (g.lead / 20000) * 50)).toFixed(1)}%"></i></div><div class="dl-barl">${leadPill(g)}</div>` : ''}

@@ -5,6 +5,22 @@
 const { JSDOM, VirtualConsole } = require('jsdom');
 const crypto = require('crypto');
 const BASE = 'http://127.0.0.1:8123';
+const { execSync } = require('child_process');
+const DB = process.env.LOCAL_DB || '/tmp/ui/D.db';
+const PY = process.env.PY || '/tmp/venv/bin/python';
+// матчи Dota 2 в ленте ставок (Liquid — OG из ответа Steam в ленте НЕТ — его быть не должно)
+function seedFeed() {
+  const code = `
+import sqlite3, datetime as D
+c = sqlite3.connect('${DB}'); now = D.datetime.now(D.timezone.utc)
+f = lambda m: (now + D.timedelta(minutes=m)).strftime('%Y-%m-%dT%H:%M:%S+00:00')
+for title, m, st, lg in (('Gaimin Gladiators — Spirit', -40, 'closed', 'PGL Wallachia'), ('BetBoom — Tundra', 20, 'open', 'PGL Wallachia'), ('Team Falcons — Aurora', -5, 'closed', 'BLAST Slam')):
+    cur = c.execute("INSERT INTO events (sport, title, starts_at, status, odds_1, odds_x, odds_2, created_at) VALUES ('Dota 2',?,?,?,1.8,NULL,2.0,?)", (title, f(m), st, f(0)))
+    h, a = title.split(' — ')
+    c.execute("INSERT INTO feed_events (event_id, source, ext_id, league, sport_path, home, away, starts_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)", (cur.lastrowid, 'panda', 'ps:dota2:%d' % cur.lastrowid, lg, 'panda/dota2', h, a, f(m), f(0)))
+c.commit()`;
+  execSync(`${PY} -c "${code.replace(/"/g, '\\"')}"`);
+}
 function initData(id, name) {
   const d = { user: JSON.stringify({ id, first_name: name, username: 'u' + id }), auth_date: String(Math.floor(Date.now() / 1000)) };
   const chk = Object.keys(d).sort().map((k) => `${k}=${d[k]}`).join('\n');
@@ -18,6 +34,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   const uid = 7801;
+  await fetch(BASE + '/api/me', { headers: { 'X-Telegram-Init-Data': initData(uid, 'Зритель') } });
+  seedFeed();
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => { const m = String(e.detail || e.message || e); if (!/Could not load (img|image)|steamstatic|x\/gg/.test(m)) errors.push('jsdomError: ' + m); });
   vc.on('error', (...a) => errors.push('console.error: ' + a.join(' ')));
@@ -44,14 +62,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const banner = d.querySelector('#matches .dl-banner');
   check('баннер стоит над переключателем «Одинар/Экспресс»', !!banner && banner.nextElementSibling === d.querySelector('#matches .toolbar'));
   check('баннер виден: «LIVE · Dota 2», 2 матча, топ-матч со счётом', banner && !banner.classList.contains('hidden') && /LIVE · Dota 2/.test(banner.textContent)
-    && /2 матча идут/.test(banner.textContent) && /Team Spirit\s*24:17\s*Gaimin Gladiators/.test(banner.textContent), banner && banner.textContent);
+    && /2 матча из ленты идут прямо сейчас/.test(banner.textContent) && /Team Spirit\s*24:17\s*Gaimin Gladiators/.test(banner.textContent), banner && banner.textContent);
 
   console.log('\n== Список');
   banner.click(); await sleep(1500);
   check('экран открыт, подсвечены «Матчи»', !$('dotalive').classList.contains('hidden') && ($$('.nav-btn.active')[0] || {}).dataset?.tab === 'matches');
   check('справочник героев загружен', !!w.DOTA_CONST && w.DOTA_CONST.heroes[8][0] === 'Juggernaut');
   const cards = $$('#dl-body .dl-card');
-  check('2 карточки', cards.length === 2, cards.length);
+  check('3 карточки: 2 идут + 1 «скоро»', cards.length === 3 && $$('#dl-body button.dl-card.live').length === 2 && $$('#dl-body div.dl-card.soon').length === 1, cards.map((c) => c.className));
+  check('Team Liquid — OG (нет в ленте ставок) не показан', !/Liquid/.test($('dl-body').textContent));
+  check('«скоро»: Team Falcons vs Aurora, «Ждём трансляцию», не кликается', /Team Falcons/.test(cards[2].textContent) && /Ждём трансляцию/.test(cards[2].textContent) && /vs/.test(cards[2].querySelector('.dl-sc').textContent) && !cards[2].dataset.action);
   check('карточка 1: время 31:xx, лига, BO3 и серия 1:0, счёт 24:17', /31:\d\d/.test(cards[0].textContent) && /BO3 · серия 1:0/.test(cards[0].textContent) && /24\s*:\s*17/.test(cards[0].querySelector('.dl-sc').textContent), cards[0].textContent.replace(/\s+/g, ' '));
   check('карточка 1: по 5 иконок героев и плашка преимущества', cards[0].querySelectorAll('.dl-heroes img.dl-hico').length === 10 && !!cards[0].querySelector('.dl-lead'));
   check('карточка 2: «Драфт», 3 выбранных героя из 10', /Драфт/.test(cards[1].textContent) && cards[1].querySelectorAll('img.dl-hico').length === 3);
@@ -74,16 +94,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     && /^\d+\/\d+\/\d+$/.test(rows[0].querySelector('.dl-pl-num b').textContent) && rows[0].querySelectorAll('img.dl-item').length === 5 && rows[0].querySelectorAll('i.dl-item.empty').length === 1, rows[0].textContent.replace(/\s+/g, ' '));
   check('павший игрок отмечен (☠ 23 с)', rows[6].classList.contains('dead') && /☠ 23 с/.test(rows[6].textContent));
   check('без примечания «нет подробной статистики»', !/подробная статистика игроков не передаётся/.test(body.textContent));
+  check('плашка «Матч из ленты ставок», ставки закрыты', /Матч из ленты ставок/.test(body.textContent) && /Приём ставок закрыт/.test(body.textContent));
   await sleep(2100);
   check('часы ушли вперёд через 2 с', $('dl-clock').textContent !== c0, [c0, $('dl-clock').textContent]);
 
   console.log('\n== Назад и драфт');
   d.querySelector('[data-action="dl-back"]').click(); await sleep(1000);
-  check('«← Все матчи» вернул список', $$('#dl-body .dl-card').length === 2);
+  check('«← Все матчи» вернул список', $$('#dl-body .dl-card').length === 3);
   $$('#dl-body .dl-card')[1].click(); await sleep(1000);
   check('драфт: часы «Драфт», без полосы золота и карты', $('dl-clock').textContent === 'Драфт' && !body.querySelector('.dl-bar') && !body.querySelector('.dl-map'));
   check('драфт: состав по 5 игроков, «выбирает героя» у невыбравших', $$('#dl-body .dl-team .dl-pl').length === 10 && /выбирает героя/.test(body.textContent));
   check('драфт: примечание про подробную статистику', /подробная статистика игроков не передаётся/.test(body.textContent));
+  check('драфт: ставки ещё открыты — кнопка «Поставить»', !!body.querySelector('[data-action="dl-bet"]'));
 
   console.log('\n== Уход с экрана');
   await M.showTab('matches'); await sleep(600);

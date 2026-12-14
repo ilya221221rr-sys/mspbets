@@ -571,6 +571,98 @@
     "match_id": 0,
     "league_id": 0,
     "spectators": 3
+   },
+   {
+    "players": [
+     {
+      "account_id": 5001,
+      "name": "L0",
+      "hero_id": 40,
+      "team": 0
+     },
+     {
+      "account_id": 5002,
+      "name": "L1",
+      "hero_id": 41,
+      "team": 0
+     },
+     {
+      "account_id": 5003,
+      "name": "L2",
+      "hero_id": 42,
+      "team": 0
+     },
+     {
+      "account_id": 5004,
+      "name": "L3",
+      "hero_id": 43,
+      "team": 0
+     },
+     {
+      "account_id": 5005,
+      "name": "L4",
+      "hero_id": 44,
+      "team": 0
+     },
+     {
+      "account_id": 5006,
+      "name": "L5",
+      "hero_id": 45,
+      "team": 1
+     },
+     {
+      "account_id": 5007,
+      "name": "L6",
+      "hero_id": 46,
+      "team": 1
+     },
+     {
+      "account_id": 5008,
+      "name": "L7",
+      "hero_id": 47,
+      "team": 1
+     },
+     {
+      "account_id": 5009,
+      "name": "L8",
+      "hero_id": 48,
+      "team": 1
+     },
+     {
+      "account_id": 5010,
+      "name": "L9",
+      "hero_id": 49,
+      "team": 1
+     }
+    ],
+    "radiant_team": {
+     "team_name": "Team Liquid",
+     "team_id": 2163
+    },
+    "dire_team": {
+     "team_name": "OG",
+     "team_id": 2586976
+    },
+    "lobby_id": 27300,
+    "match_id": 8123456791,
+    "spectators": 99000,
+    "league_id": 17420,
+    "stream_delay_s": 120,
+    "radiant_series_wins": 0,
+    "dire_series_wins": 0,
+    "series_type": 1,
+    "scoreboard": {
+     "duration": 900,
+     "roshan_respawn_timer": 0,
+     "radiant": {
+      "score": 5,
+      "players": []
+     },
+     "dire": {
+      "score": 7,
+      "players": []
+     }
+    }
    }
   ]
  },
