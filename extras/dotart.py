@@ -41,6 +41,8 @@ _viewed = {}       # match_id → когда открывали экран ма�
 _sid = {}          # match_id → server_steam_id
 _top = {"t": 0.0, "err": None}
 _snap = {}         # match_id → (когда получили, данные realtime)
+_busy = set()      # что сейчас грузится в фоне ("top" / match_id) — не запускаем второй раз
+_bg = {"wait": False}   # тесты: ждать фоновые загрузки (как раньше, синхронно)
 _fit = {}          # match_id → (ax, bx, ay, by) или None
 _towers = {"list": None}
 _lock = threading.Lock()
@@ -203,6 +205,16 @@ def _fetch(mid):
         log.info("dotart realtime %s: %s", mid, e)
 
 
+def _bg_run(key, fn, *args):
+    _busy.add(key)
+    try:
+        fn(*args)
+    except Exception as e:
+        log.info("dotart %s: %s", key, e)
+    finally:
+        _busy.discard(key)
+
+
 def overlay(games, now=None):
     """Для игр, которые сейчас смотрят: подтянуть realtime (параллельно) и наложить. Возвращает число наложенных."""
     from .dotalive import FIXTURE, STEAM_KEY
@@ -212,16 +224,20 @@ def overlay(games, now=None):
     want = [g for g in games if now - _viewed.get(str(g["id"]), 0) <= RT_VIEW_S and g.get("source") == "steam"][:RT_MAX]
     if not want:
         return 0
-    if any(str(g["id"]) not in _sid for g in want):
-        try:
-            _lookup()
-        except Exception as e:
-            log.info("dotart lookup: %s", e)
-    th = [threading.Thread(target=_fetch, args=(str(g["id"]),), daemon=True) for g in want if str(g["id"]) in _sid]
+    # Steam отвечает на эти запросы медленно (до 12 с), поэтому грузим В ФОНЕ и не ждём: общий цикл Dota 2 Live
+    # (и опрос кэфов Fonbet в нём) не должен стоять. Накладываем то, что уже пришло, — отставание не больше одного цикла.
+    th = []
+    if any(str(g["id"]) not in _sid for g in want) and "top" not in _busy and time.time() - _top["t"] >= TOP_TTL:
+        th.append(threading.Thread(target=_bg_run, args=("top", _lookup), daemon=True))
+    for g in want:
+        mid = str(g["id"])
+        if mid in _sid and mid not in _busy and now - (_snap.get(mid) or (0,))[0] >= 3:
+            th.append(threading.Thread(target=_bg_run, args=(mid, _fetch, mid), daemon=True))
     for t in th:
         t.start()
-    for t in th:
-        t.join(8)
+    if _bg["wait"]:
+        for t in th:
+            t.join(15)
     n = 0
     for g in want:
         s = _snap.get(str(g["id"]))
@@ -245,3 +261,4 @@ def _reset_for_tests():
     _snap.clear()
     _fit.clear()
     _top.update(t=0.0, err=None)
+    _busy.clear()

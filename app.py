@@ -439,11 +439,13 @@ def _events_rows(include_all):
     conn = get_db()
     try:
         if include_all:  # админка: все незавершённые + последние 30 рассчитанных
+            # начавшиеся (closed, ждут расчёта) — первыми: открытых в ленте до 400 (FEED_MAX_OPEN), и при старом
+            # порядке «сначала открытые» + LIMIT 300 закрытые матчи в выдачу не попадали
             cur = conn.execute("""SELECT e.id, e.sport, e.title, e.status, e.odds_1, e.odds_x, e.odds_2, e.starts_at, f.league, f.home_logo, f.away_logo
                 FROM events e LEFT JOIN feed_events f ON f.event_id = e.id
                 WHERE e.status <> 'settled' OR e.id IN (SELECT id FROM events WHERE status='settled' ORDER BY id DESC LIMIT 30)
-                ORDER BY CASE WHEN e.status='open' THEN 0 ELSE 1 END, CASE WHEN e.starts_at IS NULL THEN 0 ELSE 1 END,
-                         COALESCE(e.starts_at, ''), e.id DESC LIMIT 300""")
+                ORDER BY CASE e.status WHEN 'closed' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, CASE WHEN e.starts_at IS NULL THEN 0 ELSE 1 END,
+                         COALESCE(e.starts_at, ''), e.id DESC LIMIT 800""")
         else:  # игроки: только открытые матчи ближайших 5 суток (+ ручные матчи админа без даты)
             cur = conn.execute("""SELECT e.id, e.sport, e.title, e.status, e.odds_1, e.odds_x, e.odds_2, e.starts_at, f.league, f.home_logo, f.away_logo
                 FROM events e LEFT JOIN feed_events f ON f.event_id = e.id

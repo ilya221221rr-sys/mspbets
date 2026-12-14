@@ -255,6 +255,7 @@ def poll(fid, child=None):
     s = _snap.setdefault(fid, {"t": 0.0, "ok_t": 0.0, "err": None, "events": {}, "factors": {}, "blocks": {}, "miscs": {},
                                "pv": None, "pv_t": 0.0, "pv_same": 0, "chg_t": 0.0, "sig": None, "hist": []})
     s["t"] = now = time.time()
+    s["busy"] = True
     try:
         bust = _bust_on()
         p, size = _http_get("/events/event", _ev_params(fid), EVENT_TIMEOUT)
@@ -292,14 +293,19 @@ def poll(fid, child=None):
         s["hist"].append({"t": round(now, 1), "err": s["err"]})
         del s["hist"][:-HIST]
         log.info("fonodds poll %s: %s", fid, e)
+    finally:
+        s["busy"] = False
     return s
 
 
-def update(feed_events, items, force=False, kind="dota"):
+def update(feed_events, items, force=False, kind="dota", register=True, idle_ttl=0):
     """items: [(id события ленты, номер текущей карты)] — освежить снимки нужных матчей (параллельно, ≤ ~6 с).
-    kind — чьи это матчи ленты (dota / cs): список запоминается, поиск в линии идёт сразу по всем дисциплинам."""
+    kind — чьи это матчи ленты (dota / cs): список запоминается (register=False — разовый опрос одного матча, список
+    не трогаем), поиск в линии идёт сразу по всем дисциплинам. idle_ttl — матчи, которые у букмекера ещё не в live,
+    опрашивать не чаще раза в idle_ttl секунд. Опрос, который ещё идёт, второй раз не запускается."""
     with _lock:
-        _feeds[kind] = list(feed_events)
+        if register or kind not in _feeds:
+            _feeds[kind] = list(feed_events)
         feeds = {k: v for k, v in _feeds.items()}
     _maybe_discover(feeds, items)
     jobs = []
@@ -310,6 +316,11 @@ def update(feed_events, items, force=False, kind="dota"):
             if not m:
                 continue
             s = _snap.get(m["fid"])
+            if s and s.get("busy") and now - s["t"] < EVENT_TIMEOUT * 6:
+                continue                        # прошлый опрос ещё не вернулся
+            if s and not force and idle_ttl and s["ok_t"] and now - s["t"] < idle_ttl \
+                    and (s["events"].get(m["fid"]) or {}).get("place") != "live":
+                continue                        # букмекер ещё не перевёл матч в live
             if force or not s or now - s["t"] >= POLL_TTL:
                 jobs.append((m["fid"], m["children"].get(n)))
     th = [threading.Thread(target=poll, args=j, daemon=True) for j in jobs]
@@ -355,7 +366,8 @@ def quote(eid, map_no, now=None):
             return {"status": st, "err": _disc["err"]}
         s = _snap.get(m["fid"])
     if not s or not s["ok_t"] or now - s["ok_t"] > STALE_S:
-        return {"status": "offline", "err": s and s["err"], "fid": m["fid"]}
+        return {"status": "offline", "err": (s and s["err"]) or (s and s["ok_t"] and "снимок устарел") or None, "fid": m["fid"],
+                "last_ok": round(now - s["ok_t"]) if s and s["ok_t"] else None}
     root = s["events"].get(m["fid"])
     if root is None and m["fid"] not in s["factors"]:
         return {"status": "absent", "err": "матч снят с линии", "fid": m["fid"]}

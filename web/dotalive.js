@@ -362,8 +362,11 @@
     }
     Object.assign(DL.odds, flashes);
     // админу — состояние линии букмекера: как давно пришёл снимок, версия пакета и когда кэфы последний раз менялись
-    const dbg = isAdmin() && L.source === 'fonbet' && L.fon_age != null
-      ? `<div class="dl-fon-dbg">🔧 линия: снимок ${L.fon_age} с назад · версия ${esc(String(L.fon_pv ?? '—'))} · кэфы менялись ${L.fon_chg ?? '—'} с назад${L.fon_bust ? ' · обход кеша' : ''}</div>` : '';
+    const FST = { searching: 'ищем матч в линии', absent: 'матча нет в линии', offline: 'нет свежего снимка' };
+    const dbg = !isAdmin() || L.source !== 'fonbet' ? ''
+      : L.fon_age != null
+        ? `<div class="dl-fon-dbg">🔧 линия: снимок ${L.fon_age} с назад · версия ${esc(String(L.fon_pv ?? '—'))} · кэфы менялись ${L.fon_chg ?? '—'} с назад${L.fon_bust ? ' · обход кеша' : ''}</div>`
+        : L.fon_status ? `<div class="dl-fon-dbg">🔧 линия: ${esc(FST[L.fon_status] || L.fon_status)}${L.fon_last_ok != null ? ` · последний удачный снимок ${L.fon_last_ok} с назад` : ''}${L.fon_err ? ` · ${esc(String(L.fon_err))}` : ''}</div>` : '';
     return `<div class="gcard dl-bet">${head}${inner}${dbg}<div id="dl-slip-slot"></div>${myBets()}
       <div class="dl-bnote">Ставка принимается через ${L.delay || 5} с по свежим данным: если кэф за это время упадёт — попросим подтвердить заново. Расчёт — автоматически после карты / матча.</div></div>`;
   }

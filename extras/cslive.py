@@ -44,6 +44,7 @@ CLOSE_P = 0.95
 TTL = max(3, int(os.getenv("CSLIVE_TTL", "5")))           # кеш ответа (общий для всех) — 5 с
 EVENTS_TTL = int(os.getenv("CSLIVE_EVENTS_TTL", "60"))    # матчи ленты из базы — раз в минуту
 SOON_S = 10 * 60                                          # опрашиваем линию за 10 мин до начала по ленте
+IDLE_POLL = 30                                            # матч ещё не в live у букмекера — опрос раз в 30 с
 REFUND_AFTER = 24 * 3600
 PANDA_RETRY = 180
 ISO = "%Y-%m-%dT%H:%M:%S+00:00"
@@ -236,7 +237,7 @@ def refresh(force=False):
             st.update(t=now, games={}, order=[], error=None)
             return st
         try:
-            fonodds.update(cand, [(ev["id"], _map_no.get(ev["id"], 1)) for ev in cand], force=force, kind="cs")
+            fonodds.update(cand, [(ev["id"], _map_no.get(ev["id"], 1)) for ev in cand], force=force, kind="cs", idle_ttl=IDLE_POLL)
         except Exception as e:
             log.warning("cslive fonodds: %s", e)
         games, order, wins = _build(events, cand, now)
@@ -259,7 +260,7 @@ def fresh(eid):
     if not ev:
         return None
     try:
-        fonodds.update([ev], [(eid, _map_no.get(eid, 1))], force=True, kind="cs")
+        fonodds.update([ev], [(eid, _map_no.get(eid, 1))], force=True, kind="cs", register=False)
     except Exception as e:
         log.warning("cslive fresh: %s", e)
         return None

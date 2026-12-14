@@ -58,6 +58,7 @@ ISO = "%Y-%m-%dT%H:%M:%S+00:00"
 _lock = threading.Lock()
 _state = {"t": 0.0, "games": {}, "order": [], "events": [], "source": None, "error": None}
 _ended = {}                   # match_id → (время исчезновения, последний снимок)
+_linked = []                  # [(игра, событие ленты, swap)] последнего удачного опроса Steam — для пересчёта кэфов
 _hist = {}                    # match_id → [(секунда игры, преимущество Radiant)]
 _events = {"t": 0.0, "rows": []}  # кеш матчей Dota 2 из ленты (запрос в базу раз в EVENTS_TTL)
 _seen = {}                    # event_id → когда по матчу ленты последний раз были live-данные
@@ -317,11 +318,16 @@ def refresh(force=False):
             for mid, g in st["games"].items():
                 _ended[mid] = (now, g)
             st.update(t=now, games={}, order=[], events=[], source=st["source"], error=None)
+            _linked.clear()
             _cleanup(now, {})
             return st
         src, games, err = fetch()
         if games is None:
-            st.update(t=now - ttl + 10, error=err, events=events)  # ошибка — повтор через 10 с
+            # Steam не ответил: игры остаются прежними, но кэфы букмекера всё равно освежаем — иначе они «застывают».
+            # Повтор — не позже чем через 10 с (у Steam TTL 5 с — через 5 с).
+            live_ids = {str(g["id"]) for g in st["games"].values()}
+            _reprice(events, [x for x in _linked if str(x[0]["id"]) in live_ids], now)
+            st.update(t=now - max(0, ttl - 10), error=err, events=events)
             return st
         leagues = _league_names()
         fresh, order, linked = {}, [], []
@@ -351,18 +357,8 @@ def refresh(force=False):
             if _chg.get(g["id"], (None,))[0] != sig:
                 _chg[g["id"]] = (sig, now)
             g["data_age"] = round(now - _chg[g["id"]][1])
-        if linked and dotabet.SOURCE != "model":   # live-линия букмекера для идущих матчей (сеть, вне базы)
-            try:
-                fonodds.update(events, [(ev["id"], (g["radiant"].get("series_wins") or 0) + (g["dire"].get("series_wins") or 0) + 1)
-                                        for g, ev, _ in linked])
-            except Exception as e:
-                log.warning("fonodds update: %s", e)
-        for g, ev, swap in linked:
-            try:
-                g["live"] = dotabet.price(g, ev, swap, now)
-            except Exception as e:  # кэфы не должны ломать просмотр
-                log.warning("dotabet price: %s", e)
-                g["live"] = None
+        _reprice(events, linked, now)
+        _linked[:] = linked
         for mid, g in st["games"].items():  # пропавшие из выдачи — карта завершена
             if mid not in fresh:
                 _ended[mid] = (now, g)
@@ -373,6 +369,22 @@ def refresh(force=False):
         return st
     finally:
         _lock.release()
+
+
+def _reprice(events, linked, now):
+    """Освежить снимки live-линии букмекера для идущих матчей (сеть, вне базы) и пересчитать рынки."""
+    if linked and dotabet.SOURCE != "model":
+        try:
+            fonodds.update(events, [(ev["id"], (g["radiant"].get("series_wins") or 0) + (g["dire"].get("series_wins") or 0) + 1)
+                                    for g, ev, _ in linked])
+        except Exception as e:
+            log.warning("fonodds update: %s", e)
+    for g, ev, swap in linked:
+        try:
+            g["live"] = dotabet.price(g, ev, swap, now)
+        except Exception as e:  # кэфы не должны ломать просмотр
+            log.warning("dotabet price: %s", e)
+            g["live"] = None
 
 
 def _track_series(eid, g, now):
@@ -505,6 +517,7 @@ def _reset_for_tests():
     _series.clear()
     _map_wins.clear()
     _chg.clear()
+    _linked.clear()
     dotart._reset_for_tests()
     dotabet._reset_for_tests()
 
