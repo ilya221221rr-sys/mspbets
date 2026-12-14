@@ -12,6 +12,7 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -411,18 +412,118 @@ DLV.FIXTURE, DLV.STEAM_KEY = "", "k"
 gs = [DLV.norm_steam(copy.deepcopy(x)) for x in steam["result"]["games"]]
 check("никто не смотрит — Steam realtime не запрашивается", RT.overlay(gs) == 0 and not calls)
 RT.viewed(g0["id"])
-n = RT.overlay(gs)
+
+
+def bg_done(t=5):
+    t0 = time.time()
+    while RT._busy and time.time() - t0 < t:
+        time.sleep(0.02)
+
+
+n1 = RT.overlay(gs)          # фон: GetTopLiveGame
+bg_done()
+n2 = RT.overlay(gs)          # фон: GetRealtimeStats
+bg_done()
+n = RT.overlay(gs)           # наложено то, что пришло
 gv = next(x for x in gs if x["id"] == g0["id"])
-check("открытая игра: GetTopLiveGame (4 партнёра) → GetRealtimeStats → наложено", n == 1 and gv["time"] == 99999 and gv["rt"]
-      and calls.count("IDOTA2Match_570") == 4 and calls.count("IDOTA2MatchStats_570") == 1, calls)
+check("открытая игра: GetTopLiveGame (4 партнёра) → GetRealtimeStats в фоне → наложено", n1 == 0 and n == 1 and gv["time"] == 99999
+      and gv["rt"] and calls.count("IDOTA2Match_570") == 4 and calls.count("IDOTA2MatchStats_570") == 1, (n1, n2, n, calls))
 calls.clear()
+RT._snap[str(g0["id"])] = (time.time() - 5, RT._snap[str(g0["id"])][1])
 RT.overlay(gs)
+bg_done()
 check("повтор: server_steam_id уже известен — только GetRealtimeStats", calls == ["IDOTA2MatchStats_570"], calls)
+# медленный Steam не тормозит цикл Dota 2 Live (а с ним — опрос кэфов Fonbet)
+_fast_get = DLV._get
+
+
+def slow_get(url, params=None):
+    time.sleep(1.5)
+    return _fast_get(url, params)
+
+
+DLV._get = slow_get
+RT._snap[str(g0["id"])] = (time.time() - 5, RT._snap[str(g0["id"])][1])
+t0 = time.time()
+RT.overlay(gs)
+dt = time.time() - t0
+check("Steam отвечает 1.5 с — overlay не ждёт (< 0.3 с), прежние данные наложены", dt < 0.3, round(dt, 2))
+bg_done()
+DLV._get = _fast_get
 RT.ON = False
 calls.clear()
 check("DOTALIVE_REALTIME=0 — выключено", RT.overlay(gs) == 0 and not calls)
 RT.ON = True
 DLV.FIXTURE = STEAM_TMP
+
+# ====================================================================== кэфы Fonbet не «застывают»
+print("\n== Кэфы Fonbet в Dota 2 Live не застывают")
+D = {"o": (1.8, 1.95), "slow": 0.0, "n500": 0, "n600": 0}
+
+
+def fon3(path, params, timeout):
+    eid = params.get("eventId")
+    if eid == 500:
+        D["n500"] += 1
+        if D["slow"]:
+            time.sleep(D["slow"])
+        return {"packetVersion": D["n500"], "events": [DOTA_ROOT, {"id": 501, "parentId": 500, "level": 2, "name": "1-я карта"},
+                                                        {"id": 502, "parentId": 500, "level": 2, "name": "2-я карта"}],
+                "customFactors": [{"e": 500, "factors": [{"f": 921, "v": D["o"][0]}, {"f": 923, "v": D["o"][1]}]},
+                                  {"e": 502, "factors": [{"f": 921, "v": 1.7}, {"f": 923, "v": 2.1}]}],
+                "eventMiscs": [{"id": 500, "score1": 1, "score2": 0}]}, 500
+    if eid == 600:
+        D["n600"] += 1
+    return fon_get(path, params, timeout)
+
+
+FO._http_get = fon3
+FO._reset_for_tests(); DLV._reset_for_tests()
+B.SOURCE = "fonbet"
+_fetch_orig = DLV.fetch
+DLV.refresh(force=True)
+wait_disc()
+st = DLV.refresh(force=True)
+g = st["games"].get("8123456789")
+m0 = g and g["live"] and next((m for m in g["live"]["markets"] if m["key"] == "match"), None)
+check("Fonbet-источник: рынок «матч» открыт по кэфам линии", m0 and m0["open"] and g["live"]["source"] == "fonbet",
+      g and g["live"] and (g["live"]["reason"], g["live"].get("fon_status"), g["live"].get("fon_err")))
+D["o"] = (2.6, 1.5)
+DLV.fetch = lambda: ("steam", None, "Steam 503")
+n_before = D["n500"]
+DLV._state["t"] = 0.1
+st = DLV.refresh()
+g = st["games"].get("8123456789")
+m1 = g and g["live"] and next((m for m in g["live"]["markets"] if m["key"] == "match"), None)
+check("Steam не ответил: игра осталась, линия опрошена, кэф «матч» обновился", g and D["n500"] > n_before and m1 and m0
+      and m1["p"] != m0["p"] and st["error"] == "Steam 503", (m0 and m0["p"], m1 and m1["p"], D["n500"] - n_before))
+check("повтор Steam — через обычный TTL (≤ 5 с)", 0 < DLV.STEAM_TTL - (time.time() - DLV._state["t"]) <= DLV.STEAM_TTL)
+DLV.fetch = _fetch_orig
+
+# опрос, который ещё идёт, второй раз не запускается
+D["slow"], D["n500"] = 0.8, 0
+evs_d = DLV._cached_events()
+t1 = threading.Thread(target=FO.update, args=(evs_d, [(E_D, 2)]), kwargs={"force": True})
+t1.start(); time.sleep(0.15)
+FO.update(evs_d, [(E_D, 2)])
+t1.join(); D["slow"] = 0
+check("пока опрос матча идёт, второй не запускается", D["n500"] == 1, D["n500"])
+q = FO.quote(E_D, 2)
+check("после медленного ответа снимок свежий, кэфы на месте", q["status"] == "ok" and q["match"] and q["match"][0] == 2.6, q)
+
+# CS2: матч, который у букмекера ещё не в live, — раз в IDLE_POLL
+FO._disc["found"][E_CS2] = {"fid": 600, "children": {}, "swap": False, "live": False, "tour": "CS2"}
+ev_cs2 = {"id": E_CS2, "home": "Team Spirit", "away": "Gaimin Gladiators"}
+D["n600"] = 0
+FO.update([ev_cs2], [(E_CS2, 1)], kind="cs", idle_ttl=30)
+FO.update([ev_cs2], [(E_CS2, 1)], kind="cs", idle_ttl=30)
+check("CS2 не в live у букмекера: повторный опрос не раньше чем через 30 с", D["n600"] == 1, D["n600"])
+FO.update([ev_cs2], [(E_CS2, 1)], kind="cs", idle_ttl=30, force=True)
+check("…а перед ставкой (force) — опрашивается сразу", D["n600"] == 2, D["n600"])
+FO._feeds["cs"] = [ev_cs2, {"id": 1, "home": "A", "away": "B"}]
+FO.update([ev_cs2], [], kind="cs", register=False)
+check("разовый опрос одного матча (приём ставки CS2) не урезает список матчей для поиска в линии", len(FO._feeds["cs"]) == 2)
+B.SOURCE = "model"
 
 print(f"\nИтого: {OK} ✓, {FAIL} ✗")
 c.__exit__(None, None, None)
