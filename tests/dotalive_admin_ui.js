@@ -1,4 +1,4 @@
-// UI-проверка «Dota 2 Live» глазами админа при настройках по умолчанию (live-ставки включены) (jsdom).
+// UI-проверка «Dota 2 Live» глазами админа при настройках по умолчанию (кэфы — с линии Fonbet; в песочнице её нет) (jsdom).
 // Запуск (свежая база, ответ Steam из файла):
 //   LOCAL_DB=/tmp/ui/D.db PLUS_BG=0 DOTALIVE_FIXTURE=tests/fixtures/dotalive_steam.json python tests/serve_local.py,
 //   затем LOCAL_DB=/tmp/ui/D.db NODE_PATH=/tmp/ui/node_modules node tests/dotalive_admin_ui.js
@@ -85,10 +85,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const ta = d.querySelector('#dl-probe-txt textarea');
   let pj = null; try { pj = JSON.parse(ta && ta.value); } catch (_) {}
   check('«Скопировать текстом» → поле с полным JSON для ручного копирования (буфер в jsdom недоступен)', pj && pj.region === 'frankfurt' && pj.results.length === 3 && /вручную/.test(d.body.textContent), ta && ta.value.slice(0, 80));
-  console.log('\n== Live-ставки включены по умолчанию (без DOTABET_ENABLED)');
+  console.log('\n== По умолчанию кэфы с линии букмекера: без линии рынки закрыты с понятной причиной');
   d.querySelector('#dl-body .dl-card.live').click(); await sleep(1200);
   const bc = d.querySelector('.dl-bet');
-  check('на экране матча есть кнопки с кэфами, надписи «временно закрыты» нет', bc && !/временно закрыты/.test(bc.textContent) && d.querySelectorAll('.dl-odd').length >= 2, bc && bc.textContent);
+  check('рынки закрыты причиной «Ищем матч в линии…» / «Нет связи с линией букмекера», кнопок с кэфами нет', bc && /Ищем этот матч в live-линии букмекера|Нет связи с линией букмекера/.test(bc.textContent) && !d.querySelector('.dl-odd'), bc && bc.textContent);
   console.log('\nОшибки страницы:', errors.length ? errors : 'нет');
   check('без JS-ошибок', errors.length === 0, errors.join('\n'));
   console.log(`\nИтого: ${okc} ✓, ${bad} ✗`);

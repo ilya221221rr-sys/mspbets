@@ -5,18 +5,23 @@ extras/dotabet.py — 📈 Live-ставки на матчи Dota 2 из лен�
   * «Победа на текущей карте» — кто выиграет идущую карту;
   * «Победа в матче (live)»   — кто выиграет всю серию (BO1/BO3/BO5).
 
-Коэффициенты пересчитываются на каждом обновлении Steam (~5 с, тот же кеш — новых запросов к Steam нет):
+Источник кэфов (DOTABET_SOURCE): по умолчанию «fonbet» — кэфы П1/П2 live-линии Fonbet (extras/fonodds.py) на матч и на
+текущую карту: вероятности без маржи букмекера + наша маржа 8%. Рынок закрыт, если букмекер его приостановил/снял, линия
+не отвечает дольше 20 с, матча нет в линии или у букмекера уже следующая карта (трансляция Steam отстала). Перед приёмом
+ставки линия запрашивается заново. «auto» — Fonbet, а без его линии — модель ниже; «model» — только модель.
+
+Модель (DOTABET_SOURCE=model/auto) пересчитывается на каждом обновлении Steam (~5 с, тот же кеш — новых запросов нет):
   вероятность карты = логистическая модель от силы команд по прематч-кэфам ленты, разницы в золоте (с поправкой на минуту),
   живых башен по ярусам, бараков (мега-крипы), убийств и Аегиса; вероятность матча = текущая карта + счёт серии + будущие
   карты по прематч-силе. Маржа 8%, кэфы округляются по шагам (меньше «дрожания»). Коэффициенты модели подобраны вручную.
 
-ВАЖНО: задержка DotaTV на турнирах 5–15 минут, официальный стрим её не имеет — см. комментарий у ENABLED. Live-ставки
-включены по умолчанию (решение владельца, пока нет источника быстрых кэфов); DOTABET_ENABLED=0 — закрыть все,
-DOTABET_MAX_DELAY=120 — закрывать матчи, где Steam сообщает задержку больше 2 мин.
+ВАЖНО: задержка DotaTV на турнирах 5–15 минут, официальный стрим её не имеет — поэтому по умолчанию кэфы с линии
+букмекера, а не модель. DOTABET_ENABLED=0 — закрыть все live-ставки; DOTABET_MAX_DELAY=120 — для модели закрывать матчи,
+где Steam сообщает задержку больше 2 мин.
 
 Приём ставки — в два шага с задержкой 5 с (DOTABET_DELAY): /bet/start запоминает кэф, /bet/confirm через 5 с проверяет
 свежие данные: кэф тот же или выше → ставка принята по текущему кэфу; ниже → «Кэф изменился», нужно подтвердить заново.
-Рынок приостанавливается на 15 с после резкого события (большой скачок золота, драка 3+ убийства, пал барак или T3/T4,
+Модель приостанавливает рынок на 15 с после резкого события (большой скачок золота, драка 3+ убийства, пал барак или T3/T4,
 убит Рошан) и закрывается, когда исход почти решён (> 95%), обе башни трона пали, данные не обновлялись 30 с (пауза,
 сбой) или карта закончилась. Максимум одной ставки — 10 000 000 PTS (DOTABET_MAX).
 
@@ -48,6 +53,9 @@ router = APIRouter(prefix="/api/v2/dotalive")
 # задержку больше этого числа секунд (0 — не ограничивать, по умолчанию).
 ENABLED = os.getenv("DOTABET_ENABLED", "1").strip().lower() in ("1", "true", "yes", "on")
 MAX_DELAY = int(os.getenv("DOTABET_MAX_DELAY", "0") or 0)
+# Источник кэфов: fonbet — только по live-линии Fonbet (extras/fonodds.py; нет линии — рынок закрыт), auto — Fonbet,
+# а без его линии — своя модель по данным Steam, model — только своя модель (как было до подключения Fonbet).
+SOURCE = (os.getenv("DOTABET_SOURCE") or "fonbet").strip().lower()
 MAX_BET = int(os.getenv("DOTABET_MAX", "10000000"))
 MIN_BET = 100
 DELAY = float(os.getenv("DOTABET_DELAY", "5"))
@@ -77,6 +85,7 @@ COLS = ("id, user_id, event_id, match_id, market, pick, side, team, label, map_n
 KEYS = [c.strip() for c in COLS.split(",")]
 
 _mem = {}          # match_id → прошлый снимок {lead, kills, rax, towers, rosh, time, tchange, susp, why}
+_evs = {}          # match_id → (событие ленты, swap) — пересчёт кэфов по свежей линии перед подтверждением
 _pending = {}      # token → заявка на ставку (ждёт подтверждения через DELAY секунд)
 _plock = threading.Lock()
 _od_tried = {}     # match_id → когда последний раз спрашивали OpenDota
@@ -219,6 +228,8 @@ def observe(g, now=None):
 def forget(keep_ids):
     for mid in [m for m in _mem if m not in keep_ids]:
         _mem.pop(mid, None)
+    for mid in [m for m in _evs if m not in keep_ids]:
+        _evs.pop(mid, None)
 
 
 def price(g, ev, swap, now=None):
@@ -237,6 +248,13 @@ def price(g, ev, swap, now=None):
     p_match = None
     if bo > 1 and wr < need and wd < need:
         p_match = p_map * series_p(need - wr - 1, need - wd, pf_r) + (1 - p_map) * series_p(need - wr, need - wd - 1, pf_r)
+
+    _evs[g["id"]] = (ev, swap)
+    if SOURCE in ("fonbet", "auto"):
+        from . import fonodds
+        q = fonodds.quote(ev.get("id"), wr + wd + 1, now)
+        if q["status"] == "ok" or SOURCE == "fonbet":
+            return _price_fonbet(g, q, swap, bo, need, wr, wd)
 
     reason = None
     delay = int(g.get("delay") or 0)
@@ -266,7 +284,55 @@ def price(g, ev, swap, now=None):
     return {"open": not reason, "reason": reason, "suspended": suspended,
             "susp_left": max(0, round(st["susp"] - now)) if suspended else 0, "why": st["why"] if suspended else None,
             "markets": markets, "max": MAX_BET, "min": MIN_BET, "delay": DELAY,
-            "map_no": wr + wd + 1, "best_of": bo, "swap": swap}
+            "map_no": wr + wd + 1, "best_of": bo, "swap": swap, "source": "model"}
+
+
+FON_REASON = {"searching": "Ищем этот матч в live-линии букмекера…",
+              "absent": "Букмекер не ведёт live по этому матчу — ставки закрыты",
+              "offline": "Нет связи с линией букмекера — ставки закрыты"}
+
+
+def _price_fonbet(g, q, swap, bo, need, wr, wd):
+    """Рынки по кэфам Fonbet: вероятность — из П1/П2 без маржи букмекера, наш кэф — с нашей маржой 8% (qodds).
+    Приостановка/снятие рынка у букмекера — рынок закрыт у нас. Карта Steam (с задержкой) должна совпадать с картой
+    букмекера: иначе трансляция уже ушла вперёд и рынок «на карту N» закрыт."""
+    map_no = wr + wd + 1
+    reason = None
+    if not ENABLED:
+        reason = "Live-ставки временно закрыты"
+    elif q["status"] != "ok":
+        reason = FON_REASON.get(q["status"], "Нет кэфов букмекера")
+    elif g.get("source") != "steam" or not g.get("detailed"):
+        reason = "Live-ставки — только при полных данных Steam"
+    elif wr >= need or wd >= need:
+        reason = "Серия уже решена"
+    r_is_t1 = q.get("swap") == swap   # обе отметки — «первая команда/Radiant — это гость ленты»
+
+    def mk(key, title, quote, extra=None):
+        p = None
+        closed = reason or extra
+        if not closed and not quote:
+            closed = "Букмекер снял рынок"
+        if quote:
+            o_r, o_d = (quote[0], quote[1]) if r_is_t1 else (quote[1], quote[0])
+            p = (1 / o_r) / (1 / o_r + 1 / o_d)
+            if not closed and quote[2]:
+                closed = "⏸ Приостановлено у букмекера — ждём"
+            if not closed and max(p, 1 - p) > CLOSE_P:
+                closed = "Исход почти решён"
+        return {"key": key, "title": title, "open": not closed, "reason": closed or None,
+                "p": round(p, 4) if p is not None else None,
+                "odds": {"r": qodds(p), "d": qodds(1 - p)} if p is not None and not closed else None}
+
+    lag = None
+    if q.get("series") and sum(q["series"]) + 1 != map_no:
+        lag = f"Трансляция отстаёт: у букмекера уже карта {sum(q['series']) + 1}"
+    markets = [mk("map", f"Победа на карте {map_no}", q.get("map"), lag)]
+    if bo > 1 and wr < need and wd < need:
+        markets.append(mk("match", f"Победа в матче (BO{bo}, live)", q.get("match")))
+    return {"open": not reason, "reason": reason, "suspended": False, "susp_left": 0, "why": None,
+            "markets": markets, "max": MAX_BET, "min": MIN_BET, "delay": DELAY,
+            "map_no": map_no, "best_of": bo, "swap": swap, "source": "fonbet", "fon_age": q.get("age")}
 
 
 # ------------------------------- приём ставки -------------------------------
@@ -278,6 +344,17 @@ def _live_game(mid):
     if not g or not g.get("live"):
         return None, None
     return g, g["live"]
+
+
+def _fresh_fonbet(g):
+    from . import dotalive, fonodds
+    ev, swap = _evs.get(g["id"], (None, None))
+    if not ev:
+        return None
+    wr, wd = g["radiant"].get("series_wins") or 0, g["dire"].get("series_wins") or 0
+    fonodds.update(dotalive._cached_events(), [(ev["id"], wr + wd + 1)], force=True)
+    g["live"] = price(g, ev, swap)   # и в общий кеш: экран и следующая заявка видят тот же свежий кэф
+    return g["live"]
 
 
 def _market(live, key):
@@ -346,6 +423,8 @@ def bet_confirm(request: Request, body: dict = Body(...)):
     g, live = _live_game(p["mid"])
     if not g:
         raise HTTPException(409, "Live-ставки на этот матч сейчас недоступны")
+    if live.get("source") == "fonbet":   # перед приёмом — свежий снимок линии букмекера, а не кеш до 5 с
+        live = _fresh_fonbet(g) or live
     m = _check_open(live, p["market"])
     odds = m["odds"][p["pick"]]
     if odds < p["odds"] - 0.004:
@@ -499,6 +578,7 @@ def settle(limit=300):
 
 
 def _reset_for_tests():
+    _evs.clear()
     _mem.clear()
     _pending.clear()
     _od_tried.clear()

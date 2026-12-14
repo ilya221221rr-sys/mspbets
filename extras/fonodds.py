@@ -1,0 +1,337 @@
+"""
+extras/fonodds.py — live-кэфы Dota 2 с линии Fonbet для live-ставок (extras/dotabet.py).
+
+Зачем: данные Steam/DotaTV отстают от трансляции на 2–15 минут, и модель по ним зритель стрима обыгрывает наверняка.
+Кэфы букмекера меняются по реальной игре, поэтому live-рынки считаются от них (и закрываются вместе с ними).
+
+Как устроено (проверено с Render/Франкфурт, см. extras/oddsprobe.py):
+  1. Поиск — полная линия GET {host}/events/listBase?lang=ru&scopeMarket=1600 (~8 МБ, ~7 с). Качается в фоне, только когда
+     есть live-матч Dota из нашей ленты без найденной пары, и не чаще раза в DISC_TTL. В линии: sports[] (турниры
+     «Dota 2. …»), events[] (level 1 — матч с team1/team2, level 2 — «1-я карта», «2-я карта» с parentId),
+     customFactors[] {e, factors:[{f, v}]}, eventBlocks[] {eventId, state[, factors]}, eventMiscs[] {id, score1, score2}.
+     Матч Fonbet ↔ матч ленты — по названиям обеих команд (dotalive.same_team).
+  2. Опрос — лёгкий снимок одного матча GET {host}/events/event?lang=ru&eventId=…&scopeMarket=1600 не чаще раза в
+     POLL_TTL (вызывается из dotalive.refresh, т. е. только пока live-матч смотрят). Формат тот же, что у линии.
+     Если карты нет в снимке матча — отдельно запрашивается снимок карты (её id известен из линии).
+  Факторы: 921 — победа team1 (П1), 923 — победа team2 (П2); на событии матча — исход матча, на событии карты — карты.
+  Блокировки: eventBlocks со state «partial» блокируют перечисленные факторы, любой другой state — событие целиком;
+  фактор с b=true тоже заблокирован.
+
+Fonbet не публикует контракт API: адреса и формат могут смениться, а автоматический сбор может нарушать правила сайта.
+При любой ошибке или устаревших данных рынки закрываются (кэфы без свежей линии не выдаются).
+FONBET_HOSTS — свои адреса линии через запятую.
+"""
+import gzip
+import json
+import logging
+import os
+import re
+import threading
+import time
+
+import requests
+
+log = logging.getLogger("mspbets.fonodds")
+
+HOSTS = [h.strip().rstrip("/") for h in (os.getenv("FONBET_HOSTS") or
+         "https://line-lb51.bk6bba-resources.com,https://line-lb52.bk6bba-resources.com,"
+         "https://line54w.bk6bba-resources.com").split(",") if h.strip().startswith("https://")]
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+      "Chrome/131.0 Safari/537.36")
+F_T1, F_T2 = 921, 923
+DISC_TTL = int(os.getenv("FONBET_DISC_TTL", "180"))     # полная линия — не чаще раза в 3 мин
+DISC_RETRY = 60                                         # после ошибки поиска — через минуту
+POLL_TTL = float(os.getenv("FONBET_POLL_TTL", "3"))     # снимок матча — не чаще раза в 3 с
+STALE_S = float(os.getenv("FONBET_STALE", "20"))        # снимок старше — рынки закрыты
+LINE_TIMEOUT, EVENT_TIMEOUT = 25, 5
+MAP_RE = re.compile(r"(\d+)\s*-?\s*я?\s*карт", re.I)
+
+_lock = threading.Lock()
+_disc = {"t": 0.0, "ok_t": 0.0, "busy": False, "err": None, "found": {}, "tried": set(), "dota_live": 0}
+_snap = {}      # fonbet root id → {"t", "ok_t", "err", "events", "factors", "blocks", "miscs"}
+_host = {"i": 0}
+
+
+# ------------------------------- сеть -------------------------------
+def _http_get(path, params, timeout):
+    """GET по адресам линии с переключением на следующий при ошибке. Возвращает (json, байт)."""
+    err = None
+    for k in range(len(HOSTS)):
+        i = (_host["i"] + k) % len(HOSTS)
+        try:
+            r = requests.get(HOSTS[i] + path, params=params, timeout=timeout,
+                             headers={"User-Agent": UA, "Referer": "https://fon.bet/", "Accept": "application/json"})
+            r.raise_for_status()
+            raw = r.content or b""
+            if raw[:2] == b"\x1f\x8b":       # бывает gzip без Content-Encoding
+                raw = gzip.decompress(raw)
+            _host["i"] = i
+            return json.loads(raw), len(raw)
+        except Exception as e:
+            err = e
+    raise err or RuntimeError("нет адресов линии")
+
+
+# ------------------------------- разбор -------------------------------
+def _same(a, b):
+    from .dotalive import same_team
+    return same_team(a, b)
+
+
+def map_no_of(name):
+    n = str(name or "")
+    if "показател" in n.lower():
+        return None
+    m = MAP_RE.search(n)
+    return int(m.group(1)) if m else None
+
+
+def parse_blocks(payload):
+    """eventId → None (заблокировано целиком) или множество заблокированных факторов."""
+    out = {}
+    for b in payload.get("eventBlocks") or []:
+        if not isinstance(b, dict) or "eventId" not in b:
+            continue
+        if b.get("state") == "partial" and isinstance(b.get("factors"), list):
+            cur = out.setdefault(b["eventId"], set())
+            if cur is not None:
+                cur.update(int(x) for x in b["factors"] if isinstance(x, int))
+        else:
+            out[b["eventId"]] = None
+    return out
+
+
+def parse_factors(payload):
+    out = {}
+    for c in payload.get("customFactors") or []:
+        if isinstance(c, dict) and "e" in c:
+            fs = out.setdefault(c["e"], {})
+            for f in c.get("factors") or []:
+                if isinstance(f, dict) and "f" in f:
+                    fs[f["f"]] = (f.get("v"), bool(f.get("b")))
+    return out
+
+
+def dota_matches(line):
+    """Live/предстоящие матчи Dota 2 из полной линии: [{fid, t1, t2, live, children: {номер карты: id}}]."""
+    sports = {s.get("id"): s for s in line.get("sports") or [] if isinstance(s, dict)}
+    dota = {sid for sid, s in sports.items() if re.search(r"\bdota\s*2", str(s.get("name") or ""), re.I)}
+    roots, kids = {}, {}
+    for e in line.get("events") or []:
+        if not isinstance(e, dict) or e.get("sportId") not in dota:
+            continue
+        if e.get("level") == 1 and e.get("team1") and e.get("team2"):
+            roots[e["id"]] = {"fid": e["id"], "t1": str(e["team1"]), "t2": str(e["team2"]),
+                              "live": e.get("place") == "live", "start": e.get("startTime"), "children": {}}
+        elif e.get("parentId"):
+            n = map_no_of(e.get("name"))
+            if n:
+                kids.setdefault(e["parentId"], {})[n] = e["id"]
+    for pid, ch in kids.items():
+        if pid in roots:
+            roots[pid]["children"] = ch
+    return list(roots.values())
+
+
+def pair(feed_ev, matches):
+    """Матч Fonbet для события ленты: обе команды совпали. Возвращает (матч, team1_это_гость) или (None, None)."""
+    for m in matches:
+        if _same(m["t1"], feed_ev["home"]) and _same(m["t2"], feed_ev["away"]):
+            return m, False
+        if _same(m["t1"], feed_ev["away"]) and _same(m["t2"], feed_ev["home"]):
+            return m, True
+    return None, None
+
+
+# ------------------------------- поиск в полной линии -------------------------------
+def discover(feed_events):
+    """Скачать полную линию и найти пары для событий ленты (синхронно; вызывается из фонового потока)."""
+    t0 = time.time()
+    try:
+        line, _ = _http_get("/events/listBase", {"lang": "ru", "scopeMarket": 1600}, LINE_TIMEOUT)
+        ms = dota_matches(line)
+        del line
+        found = {}
+        for ev in feed_events:
+            m, swap = pair(ev, ms)
+            if m:
+                found[ev["id"]] = {**m, "swap": swap}
+        with _lock:
+            for eid, m in found.items():
+                old = _disc["found"].get(eid)
+                if old and old["fid"] == m["fid"]:
+                    m["children"] = {**old["children"], **m["children"]}
+                _disc["found"][eid] = m
+            _disc["tried"] = {ev["id"] for ev in feed_events}
+            _disc.update(t=t0, ok_t=time.time(), err=None, dota_live=sum(1 for m in ms if m["live"]))
+        log.info("fonodds: линия за %.1f с, Dota live %s, пар с лентой %s", time.time() - t0, _disc["dota_live"], len(found))
+        return ms
+    except Exception as e:
+        with _lock:
+            _disc.update(t=t0 - DISC_TTL + DISC_RETRY, err=f"{type(e).__name__}: {str(e)[:120]}")
+        log.warning("fonodds discover: %s", e)
+        return None
+    finally:
+        _disc["busy"] = False
+
+
+def _maybe_discover(feed_events, need_maps):
+    """Запустить поиск в фоне, если есть непарные события ленты или неизвестные карты и прошёл DISC_TTL."""
+    now = time.time()
+    with _lock:
+        if _disc["busy"]:
+            return
+        missing = [ev for ev in feed_events if ev["id"] not in _disc["found"]]
+        new_ev = any(ev["id"] not in _disc["tried"] for ev in missing)
+        no_map = any(eid in _disc["found"] and n not in _disc["found"][eid]["children"] for eid, n in need_maps)
+        due = now - _disc["t"] >= (DISC_TTL if not new_ev else 20)
+        if not ((missing or no_map) and due):
+            return
+        _disc["busy"] = True
+        _disc["t"] = now
+    threading.Thread(target=discover, args=(list(feed_events),), daemon=True).start()
+
+
+# ------------------------------- опрос матча -------------------------------
+def poll(fid, child=None):
+    """Снимок матча (и при необходимости — карты) с линии. Ошибка сохраняется в снимке, прежние кэфы устаревают."""
+    s = _snap.setdefault(fid, {"t": 0.0, "ok_t": 0.0, "err": None, "events": {}, "factors": {}, "blocks": {}, "miscs": {}})
+    s["t"] = time.time()
+    try:
+        p, _ = _http_get("/events/event", {"lang": "ru", "eventId": fid, "scopeMarket": 1600}, EVENT_TIMEOUT)
+        evs = {e["id"]: e for e in p.get("events") or [] if isinstance(e, dict) and "id" in e}
+        fac, blk = parse_factors(p), parse_blocks(p)
+        misc = {m["id"]: m for m in p.get("eventMiscs") or [] if isinstance(m, dict) and "id" in m}
+        if child and child not in evs and child not in fac:
+            try:
+                c, _ = _http_get("/events/event", {"lang": "ru", "eventId": child, "scopeMarket": 1600}, EVENT_TIMEOUT)
+                evs.update({e["id"]: e for e in c.get("events") or [] if isinstance(e, dict) and "id" in e})
+                fac.update(parse_factors(c))
+                blk.update(parse_blocks(c))
+            except Exception as e:
+                log.info("fonodds child %s: %s", child, e)
+        s.update(ok_t=time.time(), err=None, events=evs, factors=fac, blocks=blk, miscs=misc)
+    except Exception as e:
+        s["err"] = f"{type(e).__name__}: {str(e)[:120]}"
+        log.info("fonodds poll %s: %s", fid, e)
+    return s
+
+
+def update(feed_events, items, force=False):
+    """items: [(id события ленты, номер текущей карты)] — освежить снимки нужных матчей (параллельно, ≤ ~6 с)."""
+    _maybe_discover(feed_events, items)
+    jobs = []
+    now = time.time()
+    with _lock:
+        for eid, n in items:
+            m = _disc["found"].get(eid)
+            if not m:
+                continue
+            s = _snap.get(m["fid"])
+            if force or not s or now - s["t"] >= POLL_TTL:
+                jobs.append((m["fid"], m["children"].get(n)))
+    th = [threading.Thread(target=poll, args=j, daemon=True) for j in jobs]
+    for t in th:
+        t.start()
+    for t in th:
+        t.join(EVENT_TIMEOUT * 2 + 1)
+    keep = {m["fid"] for eid, m in _disc["found"].items()}
+    for fid in [f for f in _snap if f not in keep]:
+        _snap.pop(fid, None)
+
+
+def _pick(s, eid):
+    """(кэф team1, кэф team2, заблокировано) для события; None — рынка нет."""
+    fs = s["factors"].get(eid) or {}
+    a, b = fs.get(F_T1), fs.get(F_T2)
+    if not a or not b or not a[0] or not b[0]:
+        return None
+    blk = s["blocks"].get(eid, set()) if eid in s["blocks"] else set()
+    blocked = blk is None or F_T1 in blk or F_T2 in blk or a[1] or b[1]
+    return float(a[0]), float(b[0]), blocked
+
+
+def quote(eid, map_no, now=None):
+    """Кэфы Fonbet для события ленты: {status: ok|searching|absent|offline, swap, match, map, series, age}."""
+    now = now or time.time()
+    with _lock:
+        m = _disc["found"].get(eid)
+        if not m:
+            if eid in _disc["tried"] and not _disc["busy"]:
+                st = "absent"
+            elif _disc["err"] and not _disc["busy"]:
+                st = "offline"     # линия не скачалась — повтор через DISC_RETRY
+            else:
+                st = "searching"
+            return {"status": st, "err": _disc["err"]}
+        s = _snap.get(m["fid"])
+    if not s or not s["ok_t"] or now - s["ok_t"] > STALE_S:
+        return {"status": "offline", "err": s and s["err"], "fid": m["fid"]}
+    root = s["events"].get(m["fid"])
+    if root is None and m["fid"] not in s["factors"]:
+        return {"status": "absent", "err": "матч снят с линии", "fid": m["fid"]}
+    child = m["children"].get(map_no)
+    if child is None:   # карта могла появиться в снимке матча раньше, чем в полной линии
+        for e in s["events"].values():
+            if e.get("parentId") == m["fid"] and map_no_of(e.get("name")) == map_no:
+                child = e["id"]
+                with _lock:
+                    m["children"][map_no] = child
+                break
+    misc = s["miscs"].get(m["fid"]) or {}
+    series = (int(misc["score1"]), int(misc["score2"])) if "score1" in misc and "score2" in misc else None
+    return {"status": "ok", "swap": m["swap"], "fid": m["fid"], "match": _pick(s, m["fid"]),
+            "map": _pick(s, child) if child else None, "series": series, "age": round(now - s["ok_t"], 1)}
+
+
+def status():
+    """Для админской проверки: что найдено и как давно обновлялось."""
+    now = time.time()
+    with _lock:
+        found = {str(eid): {"fid": m["fid"], "teams": f"{m['t1']} — {m['t2']}", "swap": m["swap"],
+                            "maps": sorted(m["children"])} for eid, m in _disc["found"].items()}
+        snaps = {str(f): {"age": round(now - s["ok_t"], 1) if s["ok_t"] else None, "err": s["err"]} for f, s in _snap.items()}
+        return {"hosts": HOSTS, "line_age": round(now - _disc["ok_t"]) if _disc["ok_t"] else None, "line_err": _disc["err"],
+                "dota_live": _disc["dota_live"], "paired": found, "snapshots": snaps}
+
+
+def self_check():
+    """Админская проверка всей цепочки: полная линия → первый live-матч Dota → снимок матча → кэфы П1/П2."""
+    t0 = time.time()
+    out = {"name": "Fonbet: линия → матч Dota → кэфы", "url": HOSTS[0] + "/events/event", "ok": False, "status": None,
+           "ms": None, "bytes": 0, "type": "application/json", "dota": 0, "snippet": "", "error": None}
+    try:
+        line, size = _http_get("/events/listBase", {"lang": "ru", "scopeMarket": 1600}, LINE_TIMEOUT)
+        ms = dota_matches(line)
+        del line
+        out.update(bytes=size, dota=len(ms), status=200)
+        live = [m for m in ms if m["live"]] or ms
+        if not live:
+            out["note"] = "в линии сейчас нет матчей Dota 2"
+            return out
+        m = live[0]
+        s = poll(m["fid"], m["children"].get(1))
+        if s["err"]:
+            out["error"] = "снимок матча: " + s["err"]
+            return out
+        child = min(m["children"].items())[1] if m["children"] else None
+        mp, mt = (_pick(s, child) if child else None), _pick(s, m["fid"])
+        out["ok"] = bool(mt or mp)
+        out["snippet"] = json.dumps({"match": f"{m['t1']} — {m['t2']}", "live": m["live"], "fid": m["fid"],
+                                     "maps": m["children"], "match_odds": mt, "first_map_odds": mp,
+                                     "events_in_snapshot": len(s["events"]), "blocks": {str(k): (sorted(v) if v else v)
+                                                                                        for k, v in s["blocks"].items()},
+                                     "miscs": s["miscs"].get(m["fid"])}, ensure_ascii=False, default=str)[:2500]
+        if m["fid"] not in {x["fid"] for x in _disc["found"].values()}:
+            _snap.pop(m["fid"], None)   # снимок только для проверки — в кеше не держим
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {str(e)[:160]}"
+    finally:
+        out["ms"] = round((time.time() - t0) * 1000)
+    return out
+
+
+def _reset_for_tests():
+    with _lock:
+        _disc.update(t=0.0, ok_t=0.0, busy=False, err=None, found={}, tried=set(), dota_live=0)
+        _snap.clear()

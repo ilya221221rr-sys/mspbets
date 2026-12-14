@@ -339,7 +339,7 @@
     const L = g.live;
     if (!L || !g.event) return '';
     const flashes = {};
-    const head = `<div class="dl-sub">📈 Live-ставки <small>кэфы обновляются каждые ~5 с · до ${fmt(L.max)} PTS</small></div>`;
+    const head = `<div class="dl-sub">📈 Live-ставки <small>${L.source === 'fonbet' ? 'кэфы с live-линии букмекера' : 'кэфы обновляются каждые ~5 с'} · до ${fmt(L.max)} PTS</small></div>`;
     let inner;
     if (!L.open && L.reason && L.markets.every((m) => !m.open)) {
       inner = `<div class="dl-bclosed">🔒 ${esc(L.reason)}</div>`;
