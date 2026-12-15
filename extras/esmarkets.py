@@ -835,6 +835,7 @@ def live_quote(ev, force=False):
         fonodds.adopt(eid, {**p["m"], "swap": p["swap"]})
     t = _trk.get(eid) or {}
     n = t.get("map_no") or 1
+    fonodds.hint_bo(eid, guess_bo(ev))       # BO1 — в счёте матча у Fonbet раунды, а не карты
     fonodds.update([_fev(ev)], [(eid, n)], force=force, kind=ev["kind"], register=False)
     q = fonodds.quote(eid, n)
     if q.get("status") == "ok" and q.get("series"):
@@ -912,6 +913,10 @@ def track(ev, q, n):
     if not w:
         return None
     rr = t["rounds"].get(w[0])
+    if ev["kind"] == "cs":
+        from .cslive import map_could_end
+        if not map_could_end(rr):
+            return None                      # «счёт карт» вырос, а на карте сыграно < 12 раундов — это раунды, не карта
     _save_map(eid, w[0], w[1], rr if rr and cs_final_ok(rr[0], rr[1], w[1]) else None, "fonbet")
     return w
 
@@ -1044,6 +1049,8 @@ def view(ev, fresh=False):
                 q.get("status"), "Live-линия букмекера не отвечает — рынки закрыты")
         elif not q.get("live"):
             out["reason"] = "Букмекер ещё не перевёл матч в live"
+        elif q.get("series") is None and q.get("score_kind") == "rounds":
+            out["reason"] = "Букмекер не даёт счёт карт — рынки закрыты"
         else:
             n0 = sum(q.get("series") or (0, 0)) + 1
             groups, score, n, rounds, reason = build_live(ev, bo, q, _snap_child(q, n0))

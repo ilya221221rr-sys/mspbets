@@ -60,6 +60,10 @@ _host = {"i": 0}
 _last_hdr = {}  # заголовки кеша последнего ответа — для диагностики
 _mode = {"bust": os.getenv("FONBET_BUST", "auto")}   # auto: метка времени в адресе, если снимок «застыл»; 1 — всегда; 0 — никогда
 HIST = 40       # сколько опросов матча помнить для диагностики
+_bo_hint = {}   # событие ленты → формат серии (BO1/3/5) из ленты / PandaScore — чтобы понять, что в счёте матча
+_rk = {}        # fonbet root id → {"last": счёт матча, "chg": [время смены], "rounds": True — в счёте матча раунды}
+RK_FAST_S = 600 # счёт матча сменился 2 раза за 10 мин — это раунды (карта CS2 длится 30+ мин)
+BO_TOUR_RE = re.compile(r"\bbo\s*([1-7])\b", re.I)
 
 
 # ------------------------------- сеть -------------------------------
@@ -366,6 +370,43 @@ def _score(misc):
         return None
 
 
+def hint_bo(eid, bo):
+    """Формат серии для события ленты (из ленты / PandaScore): помогает понять, что Fonbet пишет в счёте матча."""
+    try:
+        if eid and int(bo or 0) in (1, 2, 3, 5, 7):
+            _bo_hint[eid] = int(bo)
+    except (TypeError, ValueError):
+        pass
+
+
+def root_kind(kind, raw, bo, has_maps, fast):
+    """Что лежит в счёте корневого события Fonbet у CS2: 'maps' (счёт карт) или 'rounds' (раунды текущей карты).
+    У BO1 и у матчей без отдельных событий «N-я карта» Fonbet пишет в счёт матча раунды; счёт больше, чем нужно
+    для победы в серии, или быстро растущий счёт — тоже раунды. Dota 2 — всегда карты."""
+    if kind != "cs" or not raw:
+        return "maps"
+    need = (bo + 1) // 2 if bo else 3
+    if bo == 1 or max(raw) > need or sum(raw) > (bo or 5) or fast:
+        return "rounds"
+    if not has_maps and bo not in (2, 3, 5, 7):
+        return "rounds"
+    return "maps"
+
+
+def _root_rounds(fid, raw, now):
+    """Следим за счётом матча: сумма дважды подряд выросла до нового максимума (s → s+1 → s+2) за RK_FAST_S — раунды
+    (запоминаем на этот матч). Мигание счёта (рост, откат, снова рост) нового максимума не даёт и не считается."""
+    r = _rk.setdefault(fid, {"last": None, "chg": [], "rounds": False, "max": None})
+    if raw is not None and raw != r["last"]:
+        if r["max"] is not None and sum(raw) == r["max"] + 1:
+            r["chg"] = [t for t in r["chg"] if now - t < RK_FAST_S] + [now]
+            if len(r["chg"]) >= 2:
+                r["rounds"] = True
+        r["last"] = raw
+        r["max"] = max(r["max"] if r["max"] is not None else sum(raw), sum(raw))
+    return r["rounds"]
+
+
 def _pick(s, eid):
     """(кэф team1, кэф team2, заблокировано) для события; None — рынка нет."""
     fs = s["factors"].get(eid) or {}
@@ -410,10 +451,24 @@ def quote(eid, map_no, now=None):
     rounds = _score(s["miscs"].get(child) or {}) if child else None
     maps = sorted({n for n in m["children"]} | {map_no_of(e.get("name")) for e in s["events"].values()
                                                 if e.get("parentId") == m["fid"] and map_no_of(e.get("name"))})
+    score_kind = "maps"
+    if m.get("kind") == "cs" and series is not None:
+        bo = _bo_hint.get(eid) or 0
+        if not bo:
+            t = BO_TOUR_RE.search(str(m.get("tour") or ""))
+            bo = int(t.group(1)) if t else 0
+        score_kind = root_kind("cs", series, bo, bool(maps), _root_rounds(m["fid"], series, now))
+        if score_kind == "rounds" and maps:
+            _rk[m["fid"]]["rounds"] = True   # раз увидели раунды — до конца матча (следующая карта снова начнётся с 1:0)
+        if score_kind == "rounds":
+            # в счёте матча раунды: это не счёт карт. BO1 / одна карта без отдельных событий — карты 0:0, раунды — отсюда
+            if rounds is None and (bo == 1 or not maps):
+                rounds = series
+            series = (0, 0) if bo == 1 or (not maps and bo not in (2, 3, 5, 7)) else None
     return {"status": "ok", "swap": m["swap"], "fid": m["fid"], "match": _pick(s, m["fid"]),
             "map": _pick(s, child) if child else None, "series": series, "age": max(0.0, round(now - s["ok_t"], 1)),
             "rounds": rounds, "live": (root or {}).get("place") == "live" if root else m.get("live"), "maps": maps,
-            "tour": m.get("tour"),
+            "tour": m.get("tour"), "score_kind": score_kind,
             "pv": s.get("pv"), "chg": round(now - s["chg_t"]) if s.get("chg_t") else None, "bust": _bust_on()}
 
 
@@ -500,4 +555,6 @@ def _reset_for_tests():
         _disc.update(t=0.0, ok_t=0.0, busy=False, err=None, found={}, tried=set(), dota_live=0, cs_live=0)
         _snap.clear()
         _feeds.clear()
+        _rk.clear()
+        _bo_hint.clear()
         _mode.pop("auto_on", None)
