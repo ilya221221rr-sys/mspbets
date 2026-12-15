@@ -170,7 +170,7 @@ async function open(uid, name, startParam) {
   mkb.click(); await sleep(1000);
   check('по кнопке открылись все рынки этого матча', !$('mk-modal').classList.contains('hidden') && /Lakers/.test($('mk-body').textContent));
   $$('[data-action="mk-close"]')[0].click(); await sleep(200);
-  check('в ленте фильтры: Все / Тоталы, форы, счёт / П1-X-П2 / Экспрессы / Можно скопировать', $$('#social-body .w1-chip').length === 5 && $$('#social-body .w1-chip.on')[0].dataset.f === 'all');
+  check('в ленте фильтры: Все / ⚡ Live / Тоталы, форы, счёт / П1-X-П2 / Экспрессы / Можно скопировать', $$('#social-body .w1-chip').length === 6 && $$('#social-body .w1-chip.on')[0].dataset.f === 'all');
   const kinds = $$('#social-body .bl-kind').map((x) => x.textContent);
   check('«Все»: ставки всех игроков всех видов', ['Ординар', 'Экспресс ·', 'Рынок', 'Экспресс+'].every((k) => kinds.some((t) => t.includes(k))) && /Соперник/.test($('social-body').textContent) && /Тест/.test($('social-body').textContent), kinds.join(' | '));
   $$('#social-body [data-action="w1-feed-f"][data-f="markets"]')[0].click(); await sleep(900);
@@ -180,6 +180,26 @@ async function open(uid, name, startParam) {
   $$('#social-body [data-action="w1-feed-f"][data-f="single"]')[0].click(); await sleep(900);
   check('фильтр П1/X/П2: только ординары', $$('#social-body .bl-kind').every((x) => /Ординар/.test(x.textContent)) && $$('#social-body .bl-kind').length >= 2);
   $$('#social-body [data-action="w1-feed-f"][data-f="all"]')[0].click(); await sleep(600);
+
+  console.log('\n== live-ставки киберспорта в ленте и по ссылке');
+  const nowIso = new Date().toISOString().replace(/\.\d+Z$/, '+00:00');
+  sql(`INSERT INTO events (id, sport, title, starts_at, status, odds_1, odds_2, created_at) VALUES (9901, 'CS2', 'NaVi — Vitality', '${nowIso}', 'closed', 1.8, 2.0, '${nowIso}')`);
+  sql(`INSERT INTO cs_live_bets (user_id, event_id, market, pick, team, label, map_no, amount, odds, status, created_at) VALUES (888, 9901, 'map', 'home', 'NaVi', 'Победа на 2-й карте: NaVi', 2, 4000, 1.75, 'pending', '${nowIso}')`);
+  $$('#social-body [data-action="w1-feed-f"][data-f="live"]')[0].click(); await sleep(23000);   // кэш ленты 20 с
+  $$('#social-body [data-action="w1-feed-f"][data-f="live"]')[0].click(); await sleep(900);
+  const lk = $$('#social-body .bl-kind').map((x) => x.textContent);
+  check('фильтр «⚡ Live»: CS2 live-ставка соперника', lk.length === 1 && /CS2 Live/.test(lk[0]) && /2-й карте/.test($('social-body').textContent), lk.join(' | '));
+  const go = $$('#social-body [data-action="w1-es-go"]')[0];
+  check('у live-ставки кнопка «Открыть live», «Скопировать» нет', !!go && /Открыть live/.test(go.textContent) && !$$('#social-body [data-action="bl-copy"]').length);
+  go.click(); await sleep(800);
+  check('«Открыть live» → лента матчей', !$('matches').classList.contains('hidden') || $('matches').classList.contains('active'));
+  const clbId = (await opp.get('/api/history')).find((h) => h.kind === 'cslive').id;
+  const shl = await opp.post('/api/v2/betcards/share', { kind: 'cslive', id: clbId });
+  check('live-ставкой можно поделиться (подписанная ссылка)', shl.status === 200 && /startapp=bet_c\d+_/.test(shl.body.link), JSON.stringify(shl.body));
+  const LV = await open(998, 'Друг2', shl.body.payload);
+  await sleep(1500);
+  check('друг открыл live-ставку по ссылке', !LV.$('w1-shared').classList.contains('hidden') && /NaVi/.test(LV.$('w1-sh-body').textContent) && /CS2 Live/.test(LV.$('w1-sh-body').textContent), LV.$('w1-sh-body').textContent.slice(0, 200));
+  check('по ссылке: «Открыть live» и пояснение вместо «Поставить так же»', !!LV.$$('#w1-sh-body [data-action="w1-es-go"]')[0] && !LV.$$('[data-action="w1-sh-copy"]').length && /нельзя/.test(LV.$('w1-sh-body').textContent));
 
   console.log('\n== ставка по ссылке у друга');
   const shr = await opp.post('/api/v2/betcards/share', { kind: 'market', id: ob.body.id });
