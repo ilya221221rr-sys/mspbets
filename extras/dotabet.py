@@ -334,7 +334,10 @@ def _price_fonbet(g, q, swap, bo, need, wr, wd):
     lag = None
     if q.get("series") and sum(q["series"]) + 1 != map_no:
         lag = f"Трансляция отстаёт: у букмекера уже карта {sum(q['series']) + 1}"
-    markets = [mk("map", f"Победа на карте {map_no}", q.get("map"), lag)]
+    map_q = q.get("map")
+    if map_q is None and bo == 1 and map_no == 1:
+        map_q = q.get("match")     # BO1: у Fonbet нет события «1-я карта» — победа на карте = победа в матче (П1/П2)
+    markets = [mk("map", f"Победа на карте {map_no}", map_q, lag)]
     if bo > 1 and wr < need and wd < need:
         markets.append(mk("match", f"Победа в матче (BO{bo}, live)", q.get("match")))
     return {"open": not reason, "reason": reason, "suspended": False, "susp_left": 0, "why": None,

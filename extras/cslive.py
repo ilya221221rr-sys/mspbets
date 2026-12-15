@@ -170,7 +170,10 @@ def game_from_quote(ev, q):
         reason = "Серия уже решена"
     if not reason and q.get("series") is None and q.get("score_kind") == "rounds":
         reason = "Букмекер не даёт счёт карт — ставки закрыты"
-    markets = [market("map", f"Победа на карте {map_no}", q.get("map"), swap, reason)]
+    map_q = q.get("map")
+    if map_q is None and bo == 1 and map_no == 1:
+        map_q = q.get("match")     # BO1: у Fonbet нет события «1-я карта» — победа на карте = победа в матче (П1/П2)
+    markets = [market("map", f"Победа на карте {map_no}", map_q, swap, reason)]
     if bo != 1:
         markets.append(market("match", f"Победа в матче{f' (BO{bo})' if bo else ''}, live", q.get("match"), swap, reason))
     return {"event_id": ev["id"], "title": ev["title"], "league": ev.get("league") or q.get("tour"),
@@ -449,6 +452,13 @@ def _map_result(b, ev, res_map, now):
         if pm:
             _panda_games[b["event_id"]] = pm
             side = pm.get(b["map_no"])
+    if not side and ev and ev["status"] == "settled" and ev["result"] in ("1", "2"):
+        # карта была решающей для проигравшего матч (у BO1 — всегда) → её выиграл победитель матча
+        need = (int(b.get("best_of") or 0) + 1) // 2
+        win_home = ev["result"] == "1"
+        loser = b.get("maps_away") if win_home else b.get("maps_home")
+        if need and loser is not None and int(loser) == need - 1:
+            side = "home" if win_home else "away"
     if side:
         return "won" if side == b["pick"] else "lost"
     if ev and ev["status"] == "settled" and ev["result"] not in ("1", "2") and _age(b, now) > 3600:

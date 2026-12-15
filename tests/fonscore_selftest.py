@@ -149,5 +149,33 @@ set_root(800, (1, 0), 802, (0, 0))
 _, _, wins = cslive._build([EV8], [EV8], time.time())
 check("настоящий конец карты (раунды 12:10 → карты 1:0) — карта 1 за Magic", wins == [(8, 1, "home")], wins)
 
+print("\n== BO1: рынок «Победа на карте 1» по П1/П2 матча")
+from extras import dotabet
+EVB = {"id": 9, "title": "Magic — WBT Academy", "home": "Magic", "away": "WBT Academy", "bo": 1}
+qb = {"status": "ok", "swap": False, "series": (0, 0), "rounds": (3, 2), "map": None, "match": (1.6, 2.3, False), "live": True, "maps": []}
+g = cslive.game_from_quote(EVB, qb)
+check("CS2 BO1 без события карты: один рынок «Победа на карте 1», открыт, кэфы есть",
+      [m["key"] for m in g["markets"]] == ["map"] and g["markets"][0]["open"] and g["markets"][0]["odds"], g["markets"])
+g3 = cslive.game_from_quote({**EVB, "bo": 3}, {**qb, "rounds": None})
+check("BO3 без события карты — рынок на карту по-прежнему закрыт (кэфы матча ≠ кэфы карты), на матч открыт",
+      not g3["markets"][0]["open"] and g3["markets"][1]["key"] == "match" and g3["markets"][1]["open"], g3["markets"])
+gs = cslive.game_from_quote(EVB, {**qb, "match": (1.6, 2.3, True)})
+check("BO1: букмекер приостановил П1/П2 — «Приостановлено»", "Приостановлено" in (gs["markets"][0]["reason"] or ""))
+pd = dotabet._price_fonbet({"source": "steam", "detailed": True}, {"status": "ok", "map": None, "match": (1.5, 2.6, False), "swap": False, "series": (0, 0)},
+                           False, 1, 1, 0, 0)
+check("Dota 2 BO1: рынок на карту 1 открыт по П1/П2", pd["markets"][0]["key"] == "map" and pd["markets"][0]["open"] and len(pd["markets"]) == 1, pd["markets"])
+
+print("\n== BO1: расчёт ставки на карту по итогу матча")
+NOWT = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+bet = {"event_id": 999, "map_no": 1, "pick": "away", "best_of": 1, "maps_home": 0, "maps_away": 0, "created_at": NOWT.isoformat()}
+cslive._panda_tried[999] = time.time()
+evs = {"id": 999, "status": "settled", "result": "2", "ext": None}
+check("BO1, матч выиграл гость → ставка на гостя на карту 1 выиграла", cslive._map_result(bet, evs, {}, NOWT) == "won")
+check("…на хозяина — проиграла", cslive._map_result({**bet, "pick": "home"}, evs, {}, NOWT) == "lost")
+b3 = {**bet, "best_of": 3, "map_no": 2, "maps_home": 1, "maps_away": 0}
+check("BO3, карта 2 при 1:0, матч выиграл хозяин → карта не обязательно его (ждём другие источники)", cslive._map_result({**b3, "pick": "home"}, {**evs, "result": "1"}, {}, NOWT) is None)
+check("BO3, карта 3 при 1:1 → решающая, карта за победителем матча", cslive._map_result({**b3, "map_no": 3, "maps_home": 1, "maps_away": 1, "pick": "home"}, {**evs, "result": "1"}, {}, NOWT) == "won")
+check("итог карты из линии важнее вывода по матчу", cslive._map_result(bet, evs, {(999, 1): "home"}, NOWT) == "lost")
+
 print(f"\nИтог: {OK} ✓, {FAIL} ✗")
 sys.exit(1 if FAIL else 0)
