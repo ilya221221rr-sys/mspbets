@@ -28,7 +28,7 @@ import threading
 import time
 
 from fastapi import APIRouter, Body, HTTPException, Request
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import PlainTextResponse, Response
 
 from . import core
 from .core import all_, db, now_iso, one
@@ -501,6 +501,27 @@ def tg_widget(request: Request, body: dict = Body(...)):
 @root_router.get("/robots.txt", include_in_schema=False)
 def robots():
     return PlainTextResponse("User-agent: *\nDisallow: /api/\nDisallow: /telegram/\nAllow: /\n")
+
+
+# ------------------------------- файлы подтверждения сайта (Google / Яндекс / Bing) -------------------------------
+# Положи файл в папку seo/ в корне репозитория — он будет доступен по адресу https://<сайт>/<имя файла>
+# (например, googlef028db4df172f8ee.html для Google Search Console). Только .html / .txt / .xml, без подпапок.
+SEO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "seo")
+SEO_TYPES = {".html": "text/html; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".xml": "application/xml; charset=utf-8"}
+
+
+def _seo_route(name, ctype):
+    def serve():
+        with open(os.path.join(SEO_DIR, name), "rb") as f:
+            return Response(f.read(), media_type=ctype)
+    root_router.add_api_route(f"/{name}", serve, methods=["GET", "HEAD"], include_in_schema=False)
+
+
+if os.path.isdir(SEO_DIR):
+    for _n in sorted(os.listdir(SEO_DIR)):
+        _ext = os.path.splitext(_n)[1].lower()
+        if _ext in SEO_TYPES and re.fullmatch(r"[A-Za-z0-9_.-]+", _n) and _n != "robots.txt" and os.path.isfile(os.path.join(SEO_DIR, _n)):
+            _seo_route(_n, SEO_TYPES[_ext])
 
 
 def stats():
