@@ -20,7 +20,8 @@ extras/wave1.py — подключение «первой волны» MSP 3.0:
   * deposits.py   — «Вклады»: PTS под процент на 3 / 7 / 14 дней (выплата — в фоновой сверке);
   * askai.py      — «Спросить ИИ» в поддержке: вопросы по выбранному матчу или своей ставке;
   * streams.py    — 📺 трансляции Dota 2 / CS2 в приложении (эфиры PandaScore + ручные ссылки админа);
-  * betcheck.py   — 🔎 «Разбор ставки» для админа + новые виды ставок в «Отчёте по ставкам».
+  * betcheck.py   — 🔎 «Разбор ставки» для админа + новые виды ставок в «Отчёте по ставкам»;
+  * resched.py    — перенос времени матчей Dota 2 / CS2 и повторное открытие приёма ставок, если матч отложили.
 
 Подключается из extras/__init__.py тремя вызовами: wave1.init(), wave1.register(app), wave1.scheduler().
 Только новые таблицы w1_* (CREATE TABLE IF NOT EXISTS), старые таблицы и расчёт ставок не меняются.
@@ -33,7 +34,7 @@ import time
 
 from fastapi import APIRouter, Request
 
-from . import accaperks, askai, betcards, betcheck, betview, comeback, core, cslive, deposits, dotabet, dotalive, esmarkets, livebets, oddsprobe, freebets, newgames, penalty, plus, seasonpass, streams, tower, vfoot, webauth, xpcurve
+from . import accaperks, askai, betcards, betcheck, resched, betview, comeback, core, cslive, deposits, dotabet, dotalive, esmarkets, livebets, oddsprobe, freebets, newgames, penalty, plus, seasonpass, streams, tower, vfoot, webauth, xpcurve
 from .core import auth, db
 
 log = logging.getLogger("mspbets.wave1")
@@ -43,7 +44,7 @@ ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcard
            penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router, cslive.router,
            webauth.router, webauth.root_router, askai.router, esmarkets.router, betview.router, streams.router, betcheck.router)
 SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *newgames.SCHEMA, *xpcurve.SCHEMA,
-          *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA, *webauth.SCHEMA, *esmarkets.SCHEMA, *streams.SCHEMA]
+          *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA, *webauth.SCHEMA, *esmarkets.SCHEMA, *streams.SCHEMA, *resched.SCHEMA]
 TICK = 60
 LIVE_HISTORY = livebets   # app.py: live-ставки в истории и их выкуп (extras.livebets)
 
@@ -110,6 +111,10 @@ def tick():
         n += esmarkets.tick()
     except Exception as e:
         log.warning("wave1 esmarkets: %s", e)
+    try:
+        n += resched.tick()      # матч отложили — новое время / снова открыть приём ставок
+    except Exception as e:
+        log.warning("wave1 resched: %s", e)
     return n
 
 
