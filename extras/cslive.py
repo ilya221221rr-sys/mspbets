@@ -84,16 +84,20 @@ def _feed_events():
     now = datetime.now(timezone.utc)
     lo, hi = (now - timedelta(hours=8)).strftime(ISO), (now + timedelta(minutes=30)).strftime(ISO)
     with db() as conn:
-        rows = all_(conn, """SELECT e.id, e.title, e.status, e.starts_at, f.league, f.home_logo, f.away_logo, e.odds_1, e.odds_2
+        bo_join = one(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esm_events'")
+        rows = all_(conn, f"""SELECT e.id, e.title, e.status, e.starts_at, f.league, f.home_logo, f.away_logo, e.odds_1, e.odds_2,
+                                    {'m.bo' if bo_join else 'NULL'}
                              FROM events e LEFT JOIN feed_events f ON f.event_id=e.id
+                             {'LEFT JOIN esm_events m ON m.event_id=e.id' if bo_join else ''}
                              WHERE e.sport=? AND e.status IN ('open', 'closed') AND e.starts_at BETWEEN ? AND ?
                              ORDER BY e.starts_at""", (SPORT, lo, hi))
     out = []
-    for eid, title, status, starts, league, hl, al, o1, o2 in rows:
+    for eid, title, status, starts, league, hl, al, o1, o2, bo in rows:
         p = re.split(r"\s+[—–-]\s+", str(title or ""))
         if len(p) == 2:
             out.append({"id": eid, "title": title, "status": status, "starts_at": starts, "league": league, "sport": SPORT,
-                        "home": p[0].strip(), "away": p[1].strip(), "home_logo": hl, "away_logo": al, "odds_1": o1, "odds_2": o2})
+                        "home": p[0].strip(), "away": p[1].strip(), "home_logo": hl, "away_logo": al, "odds_1": o1, "odds_2": o2,
+                        "bo": bo or 0})
     return out
 
 
@@ -118,6 +122,8 @@ def _started_soon(ev, now_dt):
 
 # ------------------------------- кэфы и счёт -------------------------------
 def best_of(q, ev):
+    if ev.get("bo"):
+        return int(ev["bo"])
     for s in (q.get("tour"), ev.get("league")):
         m = BO_RE.search(str(s or ""))
         if m:
@@ -162,6 +168,8 @@ def game_from_quote(ev, q):
     reason = None if ENABLED else "Live-ставки временно закрыты"
     if not reason and decided:
         reason = "Серия уже решена"
+    if not reason and q.get("series") is None and q.get("score_kind") == "rounds":
+        reason = "Букмекер не даёт счёт карт — ставки закрыты"
     markets = [market("map", f"Победа на карте {map_no}", q.get("map"), swap, reason)]
     if bo != 1:
         markets.append(market("match", f"Победа в матче{f' (BO{bo})' if bo else ''}, live", q.get("match"), swap, reason))
@@ -183,6 +191,15 @@ def _map_winner(prev, cur):
     return None
 
 
+MIN_MAP_ROUNDS = 12   # карта CS2 (MR12) не кончается раньше 13 раундов; последний раунд линия может не показать
+
+
+def map_could_end(rounds):
+    """Могла ли карта закончиться при последнем увиденном счёте раундов. Неизвестен — да (как раньше).
+    Защита: если в «счёте карт» на самом деле раунды, первый же раунд 0:0 → 1:0 не засчитается как карта."""
+    return not rounds or None in rounds or sum(rounds) >= MIN_MAP_ROUNDS
+
+
 def _save_results(wins):
     if not wins:
         return
@@ -200,6 +217,7 @@ def _build(events, cand, now):
     games, order, wins = {}, [], []
     for ev in cand:
         eid = ev["id"]
+        fonodds.hint_bo(eid, ev.get("bo") or best_of({}, ev))   # BO1 — в счёте матча у Fonbet раунды, а не карты
         q = fonodds.quote(eid, _map_no.get(eid, 1), now)
         if q["status"] != "ok" or not q.get("live"):
             continue
@@ -211,6 +229,9 @@ def _build(events, cand, now):
                 continue
         g = game_from_quote(ev, q)
         w = _map_winner(_prev.get(eid), tuple(g["maps"]))
+        if w and not map_could_end((_state["games"].get(eid) or {}).get("rounds")):
+            log.info("cslive: %s — счёт «карт» вырос при раундах %s, это не конец карты", ev["title"], _state["games"][eid]["rounds"])
+            w = None
         if w:
             wins.append((eid, w[0], w[1]))
         _prev[eid] = tuple(g["maps"])
