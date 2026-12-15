@@ -33,6 +33,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from . import betting, core, esports_odds
 from . import esmarkets  # хук: прематч-кэфы Fonbet поверх модели (extras/esmarkets.py)
+from . import resched  # хук: перенос времени матчей и повторное открытие (extras/resched.py)
 from .core import all_, auth, db, one
 
 log = logging.getLogger("mspbets.feed")
@@ -308,6 +309,7 @@ def panda_matches(game, label):
             "odds": (o1, ox, o2), "sport": label, "league": ((m.get("league") or {}).get("name") or label),
             "path": f"panda/{game}",
         })
+    resched.seen(game, out)  # хук extras/resched.py: запомнить новое время начала
     return out
 
 
