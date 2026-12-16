@@ -108,3 +108,6 @@
 .w1-cb-gift.fb { background: linear-gradient(135deg, rgba(46, 229, 157, .16), transparent 70%), var(--surface-2); border-color: rgba(46, 229, 157, .45); }
 .w1-cb-gift.fb b { color: #2EE59D; }
 .w1-cb-banner { border-color: rgba(255, 201, 60, .55); }
+/* Лента / ссылка: live-ставки и доп. рынки киберспорта → «Открыть матч» */
+.bl-card .w1-es-go { margin-top: 8px; }
+.w1-es-sh { display: flex; justify-content: center; margin: 10px 0 4px; }

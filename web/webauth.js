@@ -230,6 +230,9 @@
         ${reg ? '' : '<button type="button" class="wa-link" data-wa-tab="reset">Забыли пароль?</button>'}
       </form>`}
       <div class="wa-note">Баллы (PTS) виртуальные: их нельзя купить или вывести. Без реальных денег.</div>
+      <div class="wa-note wa-docs">${reg ? 'Создавая аккаунт, вы принимаете' : 'Продолжая, вы принимаете'} <a href="/terms" target="_blank" rel="noopener">Пользовательское соглашение</a>
+        и <a href="/privacy" target="_blank" rel="noopener">Политику конфиденциальности</a>.<br>
+        <a href="/about" target="_blank" rel="noopener">О проекте</a> · <a href="/rules" target="_blank" rel="noopener">Правила</a> · не букмекер, без денег</div>
     </div>`;
   }
   function resetHtml() {

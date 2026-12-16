@@ -13,6 +13,9 @@ extras/betcards.py — ставки на новые рынки в общей «�
   * GET  /api/v2/betcards/shared?p=… — открыть ставку по ссылке (карточка + «Поставить так же»).
   * POST /api/v2/betcards/shared/copy — поставить так же по текущим коэффициентам (даже если автор
     скрыл свои ставки в профиле: он сам поделился ссылкой).
+  Live-ставки CS2 / Dota 2 (cs_live_bets, dota_live_bets) и доп. рынки киберспорта (esm_bets) тоже есть в ленте
+  (фильтры «Все», «⚡ Live», «📊 Тоталы, форы, счёт») и ими можно поделиться. Повторить их в один клик нельзя
+  (live-кэфы меняются каждые секунды, приём — через 5 с по свежей линии): по ссылке — карточка и переход к матчу.
 """
 import hashlib
 import hmac
@@ -28,11 +31,14 @@ from .core import all_, auth, db, one, touch_user, user_lock
 
 router = APIRouter(prefix="/api/v2/betcards")
 
-KIND_CODE = {"single": "s", "express": "e", "market": "m", "mx": "x"}
+KIND_CODE = {"single": "s", "express": "e", "market": "m", "mx": "x", "cslive": "c", "dotalive": "d", "esm": "g"}
 CODE_KIND = {v: k for k, v in KIND_CODE.items()}
-TABLE = {"single": "predictions", "express": "bets", "market": "market_bets", "mx": "mx_bets"}
+ES_TABLE = {"cslive": "cs_live_bets", "dotalive": "dota_live_bets", "esm": "esm_bets"}   # киберспорт: live и доп. рынки
+TABLE = {"single": "predictions", "express": "bets", "market": "market_bets", "mx": "mx_bets", **ES_TABLE}
 _SECRET = hashlib.sha256(("w1-share:" + os.getenv("BOT_TOKEN", "local")).encode()).digest()
-_P = re.compile(r"^bet_([semx])(\d{1,12})_([0-9a-f]{12})$")
+_P = re.compile(r"^bet_([semxcdg])(\d{1,12})_([0-9a-f]{12})$")
+ES_STATUS = {"refund": "void"}
+ES_LIVE_H = 8          # матч киберспорта считаем идущим до 8 ч после начала (пока не рассчитан)
 
 
 def sign(kind, bid):
@@ -53,8 +59,60 @@ def parse(p):
     return kind, bid
 
 
+def _has(conn, table):
+    return bool(one(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)))
+
+
+def _es_open(ev_status, starts_at):
+    """Матч ещё можно открыть: не рассчитан и не начался либо идёт (до ES_LIVE_H ч после начала)."""
+    if ev_status not in ("open", "closed"):
+        return False
+    try:
+        from datetime import datetime, timedelta, timezone
+        return datetime.fromisoformat(starts_at) > datetime.now(timezone.utc) - timedelta(hours=ES_LIVE_H)
+    except (TypeError, ValueError):
+        return False
+
+
+def esport_bets(conn, uid=None, limit=40, exclude_hidden=False, kinds=None, bid=None, live_only=False):
+    """Live-ставки CS2 / Dota 2 и доп. рынки киберспорта в формате ленты (как betlog.collect). uid=None — по всем игрокам."""
+    out = []
+    for kind in kinds or ES_TABLE:
+        tbl = ES_TABLE[kind]
+        if not _has(conn, tbl):
+            continue
+        conds, args = ["1=1"], []
+        if uid is not None:
+            conds.append("b.user_id=?"); args.append(uid)
+        if bid is not None:
+            conds.append("b.id=?"); args.append(bid)
+        if exclude_hidden:
+            conds.append("COALESCE(pr.hide_bets,0)=0")
+        if live_only and kind == "esm":
+            conds.append("b.phase='live'")
+        phase = "b.phase" if kind == "esm" else "'live'"
+        for r in all_(conn, f"""SELECT b.id, b.user_id, b.event_id, b.market, b.pick, b.label, b.amount, b.odds, b.status, b.payout, b.created_at,
+                                       {phase}, e.title, e.status, e.starts_at, e.sport
+                                FROM {tbl} b LEFT JOIN events e ON e.id=b.event_id LEFT JOIN profiles pr ON pr.user_id=b.user_id
+                                WHERE {' AND '.join(conds)} ORDER BY b.id DESC LIMIT ?""", (*args, int(limit))):
+            live = r[11] == "live"
+            sport = r[15] or ("Dota 2" if kind == "dotalive" else "CS2")
+            st = ES_STATUS.get(r[8], r[8])
+            out.append({"kind": kind, "id": r[0], "user_id": r[1], "amount": r[6], "odds": r[7], "status": st, "payout": r[9],
+                        "created_at": r[10], "sport": f"{sport} · {'Live' if live else 'Доп. рынок'}", "live": live,
+                        "legs": [{"event_id": r[2], "title": r[12] or f"Матч #{r[2]}", "market": f"{kind}:{r[3]}", "pick": r[4],
+                                  "label": f"{'📈 Live: ' if live else '🎮 '}{r[5]}", "odds": r[7], "status": st,
+                                  "open": _es_open(r[13], r[14])}],
+                        "copyable": False, "express": False})
+    out.sort(key=lambda x: x["created_at"] or "", reverse=True)
+    return out[:int(limit)]
+
+
 def _one_bet(conn, kind, bid):
     """Ставка любого вида в формате ленты (betlog.collect), или None."""
+    if kind in ES_TABLE:
+        rows = esport_bets(conn, None, 1, kinds=[kind], bid=bid)
+        return rows[0] if rows else None
     owner = one(conn, f"SELECT user_id FROM {TABLE[kind]} WHERE id=?", (bid,))
     if not owner:
         return None
@@ -175,6 +233,8 @@ def shared(request: Request, p: str = ""):
 
 def place_copy(conn, uid, kind, bid, amount):
     """Поставить так же, как в ставке kind/bid, по текущим коэффициентам. Возвращает итоговый кэф."""
+    if kind in ES_TABLE:
+        raise HTTPException(400, "Live-ставку и доп. рынок киберспорта нельзя повторить в один клик — открой матч и выбери рынок сам")
     if kind == "single":
         amount = core.check_amount(amount)
         ev_id, choice = one(conn, "SELECT event_id, choice FROM predictions WHERE id=?", (bid,))
@@ -212,7 +272,7 @@ def shared_copy(request: Request, body: dict = Body(...)):
 
 
 # ---------------- «Лента ставок игроков» ----------------
-FEED_FILTERS = ("all", "markets", "single", "express", "copy")
+FEED_FILTERS = ("all", "live", "markets", "single", "express", "copy")
 FEED_TTL = 20
 FEED_SIZE = 40
 _feed_cache = {}  # фильтр -> (monotonic, rows)
@@ -225,9 +285,14 @@ def _is_markets(b):
 def _feed_rows(conn, f):
     if f == "markets":  # отдельный запрос: ставки на рынки не вытесняются потоком одинаров
         rows = [b for b in my_new_bets(conn, None, 80, exclude_hidden=True) if _is_markets(b)]
+        rows = sorted(rows + esport_bets(conn, None, 40, exclude_hidden=True, kinds=["esm"]), key=lambda x: x["created_at"] or "", reverse=True)
+    elif f == "live":   # live-ставки CS2 / Dota 2 и live доп. рынки киберспорта
+        rows = esport_bets(conn, None, FEED_SIZE, exclude_hidden=True, live_only=True)
     else:
         rows = betlog.collect(conn, None, 120, exclude_hidden=True)
         _fill_closed_legs(conn, rows)
+        if f == "all":
+            rows = sorted(rows + esport_bets(conn, None, 60, exclude_hidden=True), key=lambda x: x["created_at"] or "", reverse=True)
         if f == "single":
             rows = [b for b in rows if b["kind"] == "single"]
         elif f == "express":

@@ -373,6 +373,28 @@
   //  🔗 Поделиться ставкой (любой вид) — ссылка, по которой друг поставит так же
   // ==========================================================
   const BOT_LINK = 'https://t.me/mspbetsbot';
+  // Live-ставки CS2 / Dota 2 и доп. рынки киберспорта: в ленте и по ссылке — карточка и «Открыть матч» (повторить в один клик нельзя)
+  const ES_KINDS = ['cslive', 'dotalive', 'esm'];
+  Object.assign(P.KIND_RU, { cslive: '⚡ CS2 Live', dotalive: '⚡ Dota 2 Live', esm: '🎮 Киберспорт' });
+  const esGo = (b) => {
+    const l = b.legs && b.legs[0];
+    if (!ES_KINDS.includes(b.kind) || b.status !== 'pending' || !l || !l.open) return '';
+    return `<button class="btn btn-sm btn-ghost w1-es-go" type="button" data-action="w1-es-go" data-kind="${b.kind}" data-live="${b.live ? 1 : 0}" data-id="${l.event_id}">${b.live ? '⚡ Открыть live' : '🎮 Рынки матча'}</button>`;
+  };
+  const feedCard = (b, opts) => { const h = P.betCard(b, opts), go = esGo(b); return go ? h.replace(/<\/div>\s*$/, go + '</div>') : h; };
+  M.actions['w1-es-go'] = async (el) => {
+    haptic('light');
+    const sh = $('w1-shared'); if (sh) sh.classList.add('hidden');
+    const id = Number(el.dataset.id), kind = el.dataset.kind;
+    if (kind === 'dotalive' && M.tabs.dotalive) { await M.showTab('dotalive'); return; }
+    if (kind === 'cslive') {
+      await M.showTab('matches');
+      const box = $('cs-live'); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (box && box.classList.contains('hidden')) toast('Матч сейчас не в эфире', 'err');
+      return;
+    }
+    if (M.actions['esm-open']) M.actions['esm-open']({ dataset: { id: String(id) } });
+  };
   function shareText(b) {
     const amount = amountOf(b), odds = oddsOf(b), fb = W.fb[keyOf(b)];
     const legs = b.legs || [];
@@ -387,6 +409,7 @@
     }
     const pk = W.perks[keyOf(b)];
     if (b.status === 'won') body += `\n🏆 Зашла! Выигрыш: +${fmt(b.kind === 'single' || b.kind === 'express' ? pay(amount, odds) : b.payout)} PTS${pk && pk.perk === 'boost' ? ` и бонус +${pk.pct}%` : ''}`;
+    else if (b.status === 'pending' && ES_KINDS.includes(b.kind)) body += '\n\n👉 Открой ссылку и следи за матчем:';
     else if (b.status === 'pending') body += '\n\n👉 Открой ссылку и поставь так же в один клик:';
     else body += '\n\n👉 Заходи и прогнозируй:';
     return body;
@@ -427,8 +450,11 @@
       if (b.freebet) extra.push('🎁 сделана фрибетом');
       if (b.perk && b.perk.perk === 'boost') extra.push(`🔥 бонус +${b.perk.pct}%`);
       if (b.perk && b.perk.perk === 'insurance') extra.push('🛡 сработала страховка');
+      const es = ES_KINDS.includes(b.kind);
       $('w1-sh-body').innerHTML = P.betCard(b, { who: true, markets: !b.me }) + (extra.length ? `<div class="muted-note">${extra.join(' · ')}</div>` : '') +
         (b.me ? '<div class="muted-note">Это твоя ставка — так её видят друзья по ссылке.</div>'
+          : es ? (esGo(b) ? `<div class="w1-es-sh">${esGo(b)}</div><div class="muted-note">${b.live ? 'Live-кэфы меняются каждые секунды — повторить ставку в один клик нельзя, открой матч и выбери рынок сам.' : 'Повторить ставку в один клик нельзя — открой рынки матча и выбери сам.'}</div>`
+            : '<div class="muted-note">Матч уже закончился или ставка рассчитана. Загляни в «Матчи»!</div>')
           : b.copyable ? `<button class="btn btn-primary btn-block" type="button" data-action="w1-sh-copy">Поставить так же · кф ${o2(b.odds)}</button><div class="muted-note">Ставка будет сделана по текущим коэффициентам. 📊 — все рынки матча.</div>`
             : '<div class="muted-note">Матчи уже начались или ставка рассчитана — поставить так же нельзя. Загляни в «Матчи»!</div>');
     } catch (e) { $('w1-sh-body').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
@@ -445,7 +471,7 @@
   };
   try {
     const sp = tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param;
-    if (sp && /^bet_[semx]\d{1,12}_[0-9a-f]{12}$/.test(sp)) setTimeout(() => openShared(sp), 1200);
+    if (sp && /^bet_[semxcdg]\d{1,12}_[0-9a-f]{12}$/.test(sp)) setTimeout(() => openShared(sp), 1200);
   } catch (_) {}
   M.openSharedBet = openShared;
 
@@ -529,7 +555,17 @@
       const html = '<button data-tab="spass"><span class="i">🎟</span>Сезонный пропуск<small>награды за ставки</small></button><button data-tab="freebets"><span class="i">🎁</span>Мои фрибеты<small>бесплатные ставки</small></button>';
       if (h) h.insertAdjacentHTML('afterend', html); else menu.insertAdjacentHTML('afterbegin', html);
     }
+    if (menu && !menu.querySelector('[data-action="w1-docs"]')) {
+      menu.insertAdjacentHTML('beforeend', '<button type="button" data-action="w1-docs"><span class="i">📄</span>Документы<small>соглашение, правила, конфиденциальность</small></button>');
+    }
   })(M.tabs.profile);
+  // 📄 Документы (extras/legal.py): публичные страницы сайта — в Telegram открываются во встроенном браузере
+  M.actions['w1-docs'] = () => {
+    haptic('light');
+    const url = new URL('/about', location.href).href;
+    try { if (tg && tg.openLink) { tg.openLink(url); return; } } catch (_) {}
+    window.open(url, '_blank', 'noopener');
+  };
 
   // ==========================================================
   //  👋 Бонус за возвращение (3+ дня без ставок): окно при входе + баннер в «Бонусах»
@@ -582,10 +618,10 @@
   //  👥 «Лента ставок игроков»: ставки ВСЕХ игроков всех видов (исходы, тоталы, форы, счёт, экспрессы),
   //  не только те, что ещё можно скопировать. Фильтры — чипами сверху.
   // ==========================================================
-  const FEED_F = [['all', 'Все'], ['markets', '📊 Тоталы, форы, счёт'], ['single', '🎯 П1 / X / П2'], ['express', '🧩 Экспрессы'], ['copy', '👥 Можно скопировать']];
+  const FEED_F = [['all', 'Все'], ['live', '⚡ Live'], ['markets', '📊 Тоталы, форы, счёт'], ['single', '🎯 П1 / X / П2'], ['express', '🧩 Экспрессы'], ['copy', '👥 Можно скопировать']];
   const FD = { f: 'all', seq: 0 };
   const socialHead = document.querySelector('#social .panel-head p');
-  if (socialHead) socialHead.textContent = 'Ставки всех игроков: исходы, тоталы, форы, точный счёт и экспрессы. Ставки на несыгранные матчи можно скопировать.';
+  if (socialHead) socialHead.textContent = 'Ставки всех игроков: исходы, тоталы, форы, точный счёт, экспрессы и live-ставки на киберспорт. Ставки на несыгранные матчи можно скопировать.';
   async function feedLoad() {
     const box = $('social-body'); if (!box) return;
     const my = ++FD.seq;
@@ -594,8 +630,8 @@
     try {
       const [d] = await Promise.all([api('/api/v2/betcards/feed?f=' + FD.f), P.loadAvail()]);
       if (my !== FD.seq) return;
-      const empty = { markets: 'Ставок на тоталы, форы и точный счёт пока нет', copy: 'Сейчас нет ставок на несыгранные матчи', express: 'Экспрессов пока нет' }[FD.f] || 'Ставок пока нет';
-      box.innerHTML = chips + (d.bets.length ? d.bets.map((b) => P.betCard(b, { who: true, copy: !b.mine, markets: !b.mine })).join('') : `<div class="empty">${empty}</div>`);
+      const empty = { live: 'Live-ставок пока нет', markets: 'Ставок на тоталы, форы и точный счёт пока нет', copy: 'Сейчас нет ставок на несыгранные матчи', express: 'Экспрессов пока нет' }[FD.f] || 'Ставок пока нет';
+      box.innerHTML = chips + (d.bets.length ? d.bets.map((b) => feedCard(b, { who: true, copy: !b.mine, markets: !b.mine })).join('') : `<div class="empty">${empty}</div>`);
     } catch (e) { if (my === FD.seq) box.innerHTML = chips + `<div class="empty">${esc(e.message)}</div>`; }
   }
   M.tabs.social = async () => { navTo('profile'); await feedLoad(); };
