@@ -65,6 +65,7 @@ const visible = (el) => el && !el.classList.contains('hidden');
   check('ссылка на бота готова (login_…)', /^https:\/\/t\.me\/\w+\?start=login_[A-Za-z0-9]+$/.test(d.getElementById('wa-tg').href), d.getElementById('wa-tg').href);
   check('запросы приложения ждут входа (не отправлены, нет «Откройте через Telegram»)', !w.__log.some((l) => /\/api\/(v2\/me|events)/.test(l.url)) && !/Откройте через Telegram/.test(d.body.textContent), w.__log.map((l) => l.url).join(' '));
   check('предупреждение о виртуальных PTS', /виртуальные/.test(d.getElementById('wa').textContent));
+  check('под входом ссылки на соглашение, политику, «О проекте», правила', ['/terms', '/privacy', '/about', '/rules'].every((u) => d.querySelector(`#wa .wa-docs a[href="${u}"]`)) && /не букмекер/.test(d.querySelector('#wa .wa-docs').textContent));
 
   // неверный вход
   let f = d.getElementById('wa-form');

@@ -35,6 +35,7 @@ import time
 from fastapi import APIRouter, Request
 
 from . import accaperks, askai, betcards, betcheck, resched, betview, comeback, core, cslive, deposits, dotabet, dotalive, esmarkets, livebets, oddsprobe, freebets, newgames, penalty, plus, seasonpass, streams, tower, vfoot, webauth, xpcurve
+from . import legal  # 📄 документы: /about, /terms, /rules, /privacy (extras/legal.py)
 from .core import auth, db
 
 log = logging.getLogger("mspbets.wave1")
@@ -42,7 +43,8 @@ router = APIRouter(prefix="/api/v2/wave1")
 
 ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router, newgames.router,
            penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router, cslive.router,
-           webauth.router, webauth.root_router, askai.router, esmarkets.router, betview.router, streams.router, betcheck.router)
+           webauth.router, webauth.root_router, askai.router, esmarkets.router, betview.router, streams.router, betcheck.router,
+           legal.router)
 SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *newgames.SCHEMA, *xpcurve.SCHEMA,
           *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA, *webauth.SCHEMA, *esmarkets.SCHEMA, *streams.SCHEMA, *resched.SCHEMA]
 TICK = 60

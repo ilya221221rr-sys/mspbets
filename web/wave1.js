@@ -555,7 +555,17 @@
       const html = '<button data-tab="spass"><span class="i">🎟</span>Сезонный пропуск<small>награды за ставки</small></button><button data-tab="freebets"><span class="i">🎁</span>Мои фрибеты<small>бесплатные ставки</small></button>';
       if (h) h.insertAdjacentHTML('afterend', html); else menu.insertAdjacentHTML('afterbegin', html);
     }
+    if (menu && !menu.querySelector('[data-action="w1-docs"]')) {
+      menu.insertAdjacentHTML('beforeend', '<button type="button" data-action="w1-docs"><span class="i">📄</span>Документы<small>соглашение, правила, конфиденциальность</small></button>');
+    }
   })(M.tabs.profile);
+  // 📄 Документы (extras/legal.py): публичные страницы сайта — в Telegram открываются во встроенном браузере
+  M.actions['w1-docs'] = () => {
+    haptic('light');
+    const url = new URL('/about', location.href).href;
+    try { if (tg && tg.openLink) { tg.openLink(url); return; } } catch (_) {}
+    window.open(url, '_blank', 'noopener');
+  };
 
   // ==========================================================
   //  👋 Бонус за возвращение (3+ дня без ставок): окно при входе + баннер в «Бонусах»

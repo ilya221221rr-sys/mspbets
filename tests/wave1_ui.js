@@ -216,6 +216,16 @@ async function open(uid, name, startParam) {
   check('окно ставки закрылось', B.$('w1-shared').classList.contains('hidden'));
   // окно друга не закрываем: после close() таймеры приложения бросают ошибки jsdom
 
+  console.log('\n== документы в профиле');
+  await tab('profile'); await sleep(600);
+  const docs = $$('#profile-body .menu [data-action="w1-docs"]');
+  check('в меню профиля один пункт «📄 Документы»', docs.length === 1 && /Документы/.test(docs[0].textContent));
+  const opened = []; const ol = M.tg.openLink; M.tg.openLink = (u) => opened.push(u);
+  docs[0].click(); await sleep(100); M.tg.openLink = ol;
+  check('«Документы» открывает /about во встроенном браузере Telegram', opened.length === 1 && /\/about$/.test(opened[0]), opened.join(' '));
+  await tab('profile'); await sleep(400);
+  check('повторное открытие профиля не дублирует пункт', $$('#profile-body .menu [data-action="w1-docs"]').length === 1);
+
   console.log('\n== сезонный пропуск');
   await tab('bonus'); await sleep(800);
   check('баннер пропуска в «Бонусах»', /Сезонный пропуск/.test($('w1-pass-bonus').textContent));

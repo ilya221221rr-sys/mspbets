@@ -38,3 +38,4 @@ html.wa-open body { overflow: hidden; }
   font-size: 13px; font-weight: 700; box-shadow: 0 10px 30px rgba(0, 0, 0, .4); max-width: calc(100% - 32px); }
 .wa-acc-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .wa-acc .muted-note { margin: 8px 0 0; }
+.wa-docs { margin-top: 8px; } .wa-docs a { color: var(--muted); text-decoration: underline; }
