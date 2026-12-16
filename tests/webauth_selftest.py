@@ -239,6 +239,7 @@ class FakeMsg:
 
     async def edit_text(self, text, **kw):
         self.edited = text
+        self.kw = kw
 
 
 class FakeCb:
@@ -285,6 +286,28 @@ check("устаревшая ссылка → бот так и пишет", "ус
 st = c.post("/api/v2/web/tg/start").json()
 W._logins[st["code"]]["t"] -= W.LOGIN_TTL + 1
 check("через 5 минут → expired", c.get("/api/v2/web/tg/poll", params={"code": st["code"]}).json()["status"] == "expired")
+# кнопка «📱 Открыть MSPBETS» (Mini App, вход автоматический) — для тех, кто открыл сайт ссылкой внутри Telegram
+core.ctx.webapp_url = "https://mspbets-1.onrender.com/"
+st = c.post("/api/v2/web/tg/start").json()
+asyncio.run(extras.handle_start(FakeUser(45), "login_" + st["code"]))
+rows = bot.msgs[-1][2]["reply_markup"].inline_keyboard
+check("«Это вы?»: ✅ / ✖️ и отдельной строкой «📱 Открыть MSPBETS» (web_app)", len(rows) == 2 and rows[1][0].web_app and rows[1][0].web_app.url == core.ctx.webapp_url
+      and "Открыть MSPBETS" in rows[1][0].text and "автоматический" in bot.msgs[-1][1], [[b.text for b in r] for r in rows])
+cb = FakeCb("wl:ok:" + st["code"], FakeUser(45))
+asyncio.run(W.on_callback(cb))
+rm = cb.message.kw.get("reply_markup")
+check("после «Да» — «вернитесь на сайт» + кнопка Mini App (если сайт закрылся)", "Готово" in cb.message.edited and rm and rm.inline_keyboard[0][0].web_app, cb.message.edited)
+st = c.post("/api/v2/web/tg/start").json()
+asyncio.run(extras.handle_start(FakeUser(46), "login_" + st["code"]))
+cb = FakeCb("wl:no:" + st["code"], FakeUser(46))
+asyncio.run(W.on_callback(cb))
+check("«Это не я» — без кнопки входа", cb.message.kw.get("reply_markup") is None and "отменён" in cb.message.edited)
+asyncio.run(extras.handle_start(FakeUser(46), "login_старыйкод"))
+check("устаревшая ссылка → кнопка «📱 Открыть MSPBETS»", "устарела" in bot.msgs[-1][1] and bot.msgs[-1][2]["reply_markup"].inline_keyboard[0][0].web_app)
+core.ctx.webapp_url = "http://insecure.example/"
+assert W._app_row() is None
+check("без https-адреса кнопки Mini App нет (Telegram её не примет)", W._app_row() is None)
+core.ctx.webapp_url = ""
 n0 = len(bot.msgs)
 asyncio.run(extras.handle_start(FakeUser(44), "ref_42"))
 check("ref_ по-прежнему не трогает вход", len(bot.msgs) == n0)

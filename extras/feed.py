@@ -405,7 +405,7 @@ def _broadcast(fresh):
         for _, lg, h, a, o in fresh
     )
     if core.ctx.webapp_url:
-        text += f"\n\n👉 <a href='{core.ctx.webapp_url}'>Сделать ставку</a>"
+        text += f"\n\n👉 <a href='https://t.me/{core.ctx.bot_username or 'mspbetsbot'}?startapp'>Сделать ставку</a>"  # Mini App: вход автоматический (обычная ссылка открывала сайт без входа)
     with db() as conn:
         users = [(r[0], text) for r in all_(conn, "SELECT user_id FROM users")]
         core.notify_many(conn, users)

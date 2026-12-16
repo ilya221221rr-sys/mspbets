@@ -415,23 +415,40 @@ def tg_poll(code: str):
     return {"status": "ok", **_session(user, _cur_ver(int(user["id"])))}
 
 
+def _app_row():
+    """Кнопка «📱 Открыть MSPBETS» — Mini App прямо в чате с ботом: Telegram сам передаёт данные входа (без подтверждений).
+    Нужна тем, кто открыл сайт ссылкой внутри Telegram: «Войти через Telegram» уводит в бота и закрывает браузер."""
+    from aiogram.types import InlineKeyboardButton, WebAppInfo
+    url = (core.ctx.webapp_url or "").strip()
+    if not url.startswith("https://"):
+        return None
+    return [InlineKeyboardButton(text="📱 Открыть MSPBETS", web_app=WebAppInfo(url=url))]
+
+
 async def on_start(from_user, payload):
     """/start login_<код> → бот спрашивает «Это вы входите на сайте?» (кнопки ✅ / ✖️)."""
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
     code = payload[len("login_"):]
+    app_row = _app_row()
     with _lock:
         rec = _logins.get(code)
         alive = rec and time.time() - rec["t"] <= LOGIN_TTL and not rec["user"]
     if not core.ctx.bot:
         return
     if not alive:
-        await core.ctx.bot.send_message(from_user.id, "⌛ Ссылка для входа устарела. Нажмите «Войти через Telegram» на сайте ещё раз.")
+        await core.ctx.bot.send_message(
+            from_user.id, "⌛ Ссылка для входа устарела.\n\n📱 Играете с телефона в Telegram? Откройте MSPBETS кнопкой ниже — "
+                          "вход автоматический, ничего подтверждать не нужно.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[app_row]) if app_row else None)
         return
     kb = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="✅ Да, войти", callback_data=f"wl:ok:{code}"),
-                                                InlineKeyboardButton(text="✖️ Это не я", callback_data=f"wl:no:{code}")]])
+                                                InlineKeyboardButton(text="✖️ Это не я", callback_data=f"wl:no:{code}")]]
+                                              + ([app_row] if app_row else []))
     await core.ctx.bot.send_message(
         from_user.id, "🌐 <b>Вход на сайт MSPBETS</b>\n\nКто-то хочет войти в ваш аккаунт на сайте. Это вы?\n"
-                      "Нажимайте «Да», только если сами только что нажали «Войти через Telegram».",
+                      "Нажимайте «Да», только если сами только что нажали «Войти через Telegram».\n\n"
+                      "📱 <b>Вы в Telegram на телефоне?</b> Не нужно входить на сайт — нажмите «Открыть MSPBETS»: "
+                      "приложение откроется прямо здесь, вход автоматический.",
         parse_mode="HTML", reply_markup=kb)
 
 
@@ -456,8 +473,12 @@ async def on_callback(cb):
     else:
         await cb.answer("Вход отменён")
     try:
-        await cb.message.edit_text("✅ Готово — вернитесь на сайт, вход выполнен." if alive and act == "ok"
-                                   else "✖️ Вход отменён." if alive else "⌛ Ссылка устарела.")
+        from aiogram.types import InlineKeyboardMarkup
+        row = _app_row()
+        await cb.message.edit_text(("✅ Готово — вернитесь на сайт, вход выполнен.\n\n📱 Сайт закрылся? Откройте MSPBETS кнопкой ниже — "
+                                    "прямо в Telegram, без входа." if alive and act == "ok"
+                                    else "✖️ Вход отменён." if alive else "⌛ Ссылка устарела. Откройте MSPBETS кнопкой ниже — вход автоматический."),
+                                   reply_markup=InlineKeyboardMarkup(inline_keyboard=[row]) if row and not (alive and act == "no") else None)
     except Exception:
         pass
 
