@@ -39,3 +39,8 @@ html.wa-open body { overflow: hidden; }
 .wa-acc-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .wa-acc .muted-note { margin: 8px 0 0; }
 .wa-docs { margin-top: 8px; } .wa-docs a { color: var(--muted); text-decoration: underline; }
+/* сайт открыт внутри Telegram — предлагаем Mini App (вход автоматический) */
+.wa-inapp { display: flex; flex-direction: column; gap: 6px; background: rgba(42, 171, 238, .12); border: 1px solid rgba(42, 171, 238, .45); border-radius: 14px; padding: 12px; margin: 4px 0 12px; text-align: center; }
+.wa-inapp small { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.wa-inapp .btn { margin-top: 4px; }
+.wa-applink { display: block; text-align: center; font-size: 12px; color: var(--muted); margin: 8px 0 2px; text-decoration: underline; }

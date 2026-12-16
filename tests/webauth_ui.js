@@ -17,7 +17,7 @@ const check = (n, c, x = '') => { if (c) { okc++; console.log('  ✓', n); } els
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let HTML;
 
-async function open({ tgInit = '', token = null, mock = null, url = '/' } = {}) {
+async function open({ tgInit = '', token = null, mock = null, url = '/', noTg = false, proxy = false, ua = '', session = null } = {}) {
   const vc = new VirtualConsole();
   vc.on('jsdomError', (e) => { const m = String(e.detail || e.message || e); if (!/Could not load (img|image)|steamstatic|telegram\.org|navigation to another Document/.test(m)) errors.push('jsdomError: ' + m); });
   const log = [];
@@ -34,7 +34,11 @@ async function open({ tgInit = '', token = null, mock = null, url = '/' } = {}) 
       };
       w.__log = log;
       if (token) w.localStorage.setItem(KEY, token);
-      w.Telegram = { WebApp: { initData: tgInit, initDataUnsafe: {}, ready() {}, expand() {}, setHeaderColor() {}, setBackgroundColor() {},
+      w.__events = [];
+      if (ua) Object.defineProperty(w.navigator, 'userAgent', { get: () => ua });
+      if (proxy) w.TelegramWebviewProxy = { postEvent: (t, d) => w.__events.push([t, d]) };
+      if (session) for (const [k, v] of Object.entries(session)) w.sessionStorage.setItem(k, v);
+      if (!noTg) w.Telegram = { WebApp: { initData: tgInit, initDataUnsafe: {}, ready() {}, expand() {}, setHeaderColor() {}, setBackgroundColor() {},
         HapticFeedback: { impactOccurred() {}, notificationOccurred() {} },
         openLink(u) { w.__navigated = u; }, openTelegramLink(u) { w.__navigated = u; } } };
       w.open = (u) => { w.__opened.push(u); return null; };
@@ -184,6 +188,37 @@ const visible = (el) => el && !el.classList.contains('hidden');
   check('почта привязана, кнопка → «Сменить пароль / почту»', acc && acc.textContent.includes(tmail) && /Сменить пароль/.test(acc.textContent), acc && acc.textContent);
   const r = await fetch(BASE + '/api/v2/web/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: tmail, password: 'тг-пароль-1' }) }).then((x) => x.json());
   check('этой почтой можно войти на сайте → тот же Telegram-аккаунт', r.user && r.user.id === tgUser, JSON.stringify(r));
+  w.close();
+
+  console.log('\n== Mini App, а скрипт telegram.org не загрузился (данные только в адресе)');
+  const blkUser = 600000000 + Math.floor(Math.random() * 1e6);
+  const blkInit = initData(blkUser, 'Без скрипта');
+  w = await open({ noTg: true, proxy: true, url: '/#tgWebAppData=' + encodeURIComponent(blkInit) + '&tgWebAppVersion=7.10&tgWebAppPlatform=android' }); d = w.document;
+  check('экрана входа для сайта НЕТ (не уводит в бота по кругу)', !d.getElementById('wa') && !d.documentElement.classList.contains('web'));
+  check('запросы идут с данными Telegram из адреса', w.__log.some((l) => /\/api\/v2\/me/.test(l.url) && l.hdr === blkInit), w.__log.slice(0, 5).map((l) => l.url + ' ' + l.hdr.slice(0, 20)).join(' | '));
+  const me = await (await fetch(BASE + '/api/v2/me', { headers: { 'X-Telegram-Init-Data': blkInit } })).json();
+  check('сервер узнал игрока (тот же Telegram-аккаунт)', me && me.user_id === blkUser || me.id === blkUser || (me.user && me.user.id === blkUser), JSON.stringify(me).slice(0, 200));
+  check('initDataUnsafe.user разобран', w.Telegram.WebApp.initDataUnsafe.user && w.Telegram.WebApp.initDataUnsafe.user.id === blkUser);
+  check('замена скрипта сообщила Telegram «готово» (web_app_ready)', w.__events.some(([t]) => t === 'web_app_ready'), JSON.stringify(w.__events.slice(0, 5)));
+  w.Telegram.WebApp.HapticFeedback.impactOccurred('light');
+  w.Telegram.WebApp.openTelegramLink('https://t.me/share/url?url=x');
+  check('вибрация и ссылки t.me — через протокол Telegram', w.__events.some(([t]) => t === 'web_app_trigger_haptic_feedback') && w.__events.some(([t, dd]) => t === 'web_app_open_tg_link' && /\/share\/url\?url=x/.test(dd)));
+  const saved = w.sessionStorage.getItem('msp_tg_launch');
+  w.close();
+  w = await open({ noTg: true, proxy: true, session: { msp_tg_launch: saved } }); d = w.document;
+  check('после перезагрузки (адрес без данных) — вход сохраняется', !d.getElementById('wa') && w.__log.some((l) => /\/api\/v2\/me/.test(l.url) && l.hdr === blkInit));
+  w.close();
+  w = await open({ noTg: true, url: '/#tgWebAppData=' + encodeURIComponent('user=%7B%22id%22%3A1%7D&auth_date=1') }); d = w.document;
+  check('кривые данные без подписи — обычный экран входа сайта', !!d.getElementById('wa'));
+  w.close();
+
+  console.log('\n== Сайт открыт ссылкой внутри Telegram (встроенный браузер)');
+  w = await open({ ua: 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile Safari/537.36 Telegram-Android/11.2.0' }); d = w.document;
+  const inapp = d.querySelector('#wa .wa-inapp a[data-wa="app"]');
+  check('вверху «Открыть в приложении Telegram» → t.me/<бот>?startapp', !!inapp && /^https:\/\/t\.me\/\w+\?startapp$/.test(inapp.href), inapp && inapp.href);
+  w.close();
+  w = await open(); d = w.document;
+  check('обычный браузер: только мелкая ссылка на приложение, без плашки', !d.querySelector('#wa .wa-inapp') && !!d.querySelector('#wa .wa-applink'));
   w.close();
 
   console.log('\nОшибки JS:', errors.length ? errors : 'нет');

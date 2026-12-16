@@ -11,6 +11,64 @@
    ========================================================== */
 (() => {
   'use strict';
+  // ---------- Mini App без telegram.org ----------
+  // Telegram передаёт данные входа в адресе страницы (#tgWebAppData=…). Если скрипт telegram-web-app.js не загрузился
+  // (домен telegram.org режут у части провайдеров, само приложение Telegram при этом работает), раньше открывался экран
+  // входа для сайта прямо внутри Telegram: «Войти через Telegram» уводил в бота, приложение закрывалось — и по кругу.
+  // Теперь данные берутся из адреса (или из sessionStorage после перезагрузки), а вместо скрипта — маленькая замена
+  // с теми методами, которыми пользуется приложение. Вход внутри Telegram — автоматический, как обычно.
+  (function tgLaunch() {
+    let data = '', platform = 'unknown', version = '6.0';
+    try {
+      const h = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+      data = h.get('tgWebAppData') || '';
+      platform = h.get('tgWebAppPlatform') || platform;
+      version = h.get('tgWebAppVersion') || version;
+      if (data) sessionStorage.setItem('msp_tg_launch', JSON.stringify({ data, platform, version }));
+      else {
+        const sv = JSON.parse(sessionStorage.getItem('msp_tg_launch') || 'null')
+          || (() => { const o = JSON.parse(sessionStorage.getItem('__telegram__initParams') || 'null'); return o && o.tgWebAppData ? { data: o.tgWebAppData, platform: o.tgWebAppPlatform, version: o.tgWebAppVersion } : null; })();
+        if (sv && sv.data) ({ data, platform = 'unknown', version = '6.0' } = sv);
+      }
+    } catch (_) { /* нет sessionStorage / кривой адрес */ }
+    if (!data || !/(^|&)hash=/.test(data)) return;
+    const wa = window.Telegram && window.Telegram.WebApp;
+    if (wa && wa.initData) return;                      // официальный скрипт загрузился — всё как обычно
+    const unsafe = {};
+    try {
+      new URLSearchParams(data).forEach((v, k) => { unsafe[k] = /^(user|receiver|chat)$/.test(k) ? JSON.parse(v) : v; });
+    } catch (_) { /* initDataUnsafe — только для удобства, сервер проверяет initData сам */ }
+    const send = (type, payload) => {
+      const body = JSON.stringify(payload || {});
+      try {
+        if (window.TelegramWebviewProxy && window.TelegramWebviewProxy.postEvent) window.TelegramWebviewProxy.postEvent(type, body);
+        else if (window.external && 'notify' in window.external) window.external.notify(JSON.stringify({ eventType: type, eventData: payload || {} }));
+        else if (window.parent && window.parent !== window) window.parent.postMessage(JSON.stringify({ eventType: type, eventData: payload || {} }), '*');
+      } catch (_) {}
+    };
+    const color = (c) => (/^#[0-9a-f]{6}$/i.test(String(c)) ? { color: c } : { color_key: c });
+    const shim = {
+      initData: data, initDataUnsafe: unsafe, platform, version, colorScheme: 'dark', themeParams: {}, _mspShim: true,
+      ready: () => send('web_app_ready'),
+      expand: () => send('web_app_expand'),
+      setHeaderColor: (c) => send('web_app_set_header_color', color(c)),
+      setBackgroundColor: (c) => send('web_app_set_background_color', { color: c }),
+      HapticFeedback: {
+        impactOccurred: (style) => send('web_app_trigger_haptic_feedback', { type: 'impact', impact_style: style || 'light' }),
+        notificationOccurred: (t) => send('web_app_trigger_haptic_feedback', { type: 'notification', notification_type: t || 'success' }),
+        selectionChanged: () => send('web_app_trigger_haptic_feedback', { type: 'selection_change' }),
+      },
+      openLink: (url) => send('web_app_open_link', { url: String(url) }),
+      openTelegramLink: (url) => {
+        try { const u = new URL(url, 'https://t.me'); send('web_app_open_tg_link', { path_full: u.pathname + u.search }); }
+        catch (_) { location.href = url; }
+      },
+      close: () => send('web_app_close'),
+    };
+    if (wa) Object.assign(wa, { initData: data, initDataUnsafe: unsafe });   // скрипт есть, но данных не увидел
+    else window.Telegram = { ...(window.Telegram || {}), WebApp: shim };
+  })();
+
   const tg = window.Telegram && window.Telegram.WebApp;
   const IN_TG = !!(tg && tg.initData);
   const KEY = 'msp_web_token';
@@ -205,12 +263,24 @@
     try { S.cfg = await (await window.fetch('/api/v2/web/config')).json(); } catch (_) { S.cfg = {}; }
     if (S.cfg.widget && S.cfg.bot) mountWidget(S.cfg.bot);
   }
+  // Сайт открыт ссылкой внутри Telegram (встроенный браузер): «Войти через Telegram» закрыл бы его — предлагаем Mini App,
+  // там вход автоматический. Android-браузер Telegram помечает себя в User-Agent; для остальных — та же ссылка мелким текстом.
+  const IN_TG_BROWSER = /Telegram/i.test(navigator.userAgent || '') || !!window.TelegramWebviewProxy;
+  function tgApp() {
+    const bot = (S.cfg && S.cfg.bot) || 'mspbetsbot';
+    const url = `https://t.me/${encodeURIComponent(bot)}?startapp`;
+    return IN_TG_BROWSER
+      ? `<div class="wa-inapp"><b>📱 Вы в Telegram</b><small>Откройте MSPBETS как приложение — вход автоматический, ничего подтверждать не нужно.</small>
+          <a class="btn btn-primary btn-block" href="${esc(url)}" data-wa="app">Открыть в приложении Telegram</a></div>`
+      : `<a class="wa-applink" href="${esc(url)}" target="_blank" rel="noopener" data-wa="app">📱 Играете в Telegram на телефоне? Откройте приложение — вход автоматический</a>`;
+  }
   function render(msg) {
     const o = $('wa');
     const reg = S.tab === 'reg', reset = S.tab === 'reset';
     o.innerHTML = `<div class="wa-card" role="dialog" aria-modal="true" aria-label="Вход в MSPBETS">
       <div class="wa-brand"><span class="wa-logo">MSP<b>BETS</b></span><small>Прогнозы на спорт и киберспорт · виртуальные баллы</small></div>
       ${msg ? `<div class="wa-msg">${esc(msg)}</div>` : ''}
+      ${tgApp()}
       <a id="wa-tg" class="wa-tg" href="${esc(S.link || '#')}" target="_blank" rel="noopener" data-wa="tg">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.9 4.3 18.7 19.4c-.2 1.1-.9 1.3-1.8.8l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.3-5 9.2-8.3c.4-.4-.1-.6-.6-.2L6.1 13l-4.9-1.5c-1.1-.3-1.1-1.1.2-1.6L20.5 2.6c.9-.3 1.7.2 1.4 1.7Z"/></svg>
         Войти через Telegram</a>
