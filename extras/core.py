@@ -224,10 +224,15 @@ def init_schema():
 # --------------------------------------------------------------------------
 # Единый баланс и журнал
 # --------------------------------------------------------------------------
+adjust_guard = adjust_after = None   # 🛡 проверка аккаунта (extras/verify.py): блок операций и автопроверка крупных выигрышей
+
+
 def adjust(conn, uid, delta, kind, note="", ref=None):
     """Изменить баланс И записать операцию в журнал. Возвращает новый баланс.
     Списание атомарно: UPDATE ... WHERE balance >= сумма (нельзя уйти в минус)."""
     delta = int(delta)
+    if adjust_guard and delta:
+        adjust_guard(conn, uid, delta, kind)
     if delta < 0:
         cur = conn.execute(
             "UPDATE users SET balance=balance+? WHERE user_id=? AND balance>=?",
@@ -245,6 +250,8 @@ def adjust(conn, uid, delta, kind, note="", ref=None):
             "INSERT INTO transactions (user_id, amount, balance_after, kind, note, ref, created_at) VALUES (?,?,?,?,?,?,?)",
             (uid, delta, row[0], kind, (note or "")[:200], ref, now_iso()),
         )
+        if adjust_after:
+            adjust_after(conn, uid, delta, kind, row[0])
     return row[0]
 
 
