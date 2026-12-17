@@ -1,5 +1,5 @@
 """
-Самопроверка «Пенальти» (extras/penalty.py), «Виртуального футбола» (extras/vfoot.py) и «Вкладов» (extras/deposits.py):
+Самопроверка удаления «Пенальти» (extras/removed.py), «Виртуального футбола» (extras/vfoot.py) и «Вкладов» (extras/deposits.py):
     python tests/wave3_selftest.py
 Локальная база, Turso не трогается; сеть не нужна.
 """
@@ -7,7 +7,6 @@ import hashlib
 import hmac
 import json
 import logging
-import math
 import os
 import sys
 import tempfile
@@ -25,7 +24,7 @@ import libsql
 _real = libsql.connect
 libsql.connect = lambda *a, **k: _real(DB)
 import app as A
-from extras import core, deposits, mastery, penalty, powercards, vfoot, w2base, wave1, wave2  # noqa: F401
+from extras import core, deposits, mastery, powercards, removed, vfoot, w2base, wave1, wave2  # noqa: F401
 from fastapi.testclient import TestClient
 
 core.ctx.bot = None
@@ -87,23 +86,6 @@ def journal_ok(uid, label):
     check(f"журнал сходится с балансом ({label})", 1000 + sm == b, (1000 + sm, b))
 
 
-def set_plan(uid, plan):
-    sql("update penalty_games set plan=? where user_id=?", (json.dumps(plan), uid))
-
-
-# ====================================================================== математика
-print("\n== Пенальти: математика")
-for lv, (_, p) in penalty.LEVELS.items():
-    cover = Counter(z for d in penalty.DIVES[lv] for z in d)
-    check(f"«{lv}»: каждая зона закрыта одинаково часто → шанс гола {p:.3f} при любом выборе",
-          len(cover) == 6 and all(abs(1 - cover[z] / len(penalty.DIVES[lv]) - p) < 1e-9 for z in range(6)), cover)
-    rtps = [p ** k * penalty.mult(lv, k) for k in range(1, 6)]
-    check(f"«{lv}»: RTP любой стратегии выкупа ≤ 97% и ≥ 96%", all(0.96 <= r <= 0.97 + 1e-9 for r in rtps), [round(r, 4) for r in rtps])
-pk = [math.comb(5, k) * (1 / 3) ** k * (2 / 3) ** (5 - k) for k in range(6)]
-rtp_k = sum(pk[k] * penalty.KEEPER_PAY[k] for k in range(6))
-check(f"вратарь: RTP {rtp_k * 100:.2f}% (96–97,5%)", 0.96 <= rtp_k <= 0.975, rtp_k)
-check("вратарь: сейв 1/3 при любом прыжке", all(sum(1 for z in range(6) if z in c) == 2 for c in penalty.COLS))
-
 print("\n== Виртуальный футбол: математика")
 worst = (1, None)
 for (h, a) in product(vfoot.TEAMS, repeat=2):
@@ -150,61 +132,27 @@ with TestClient(A.app) as c:
     p = U(c, 700, "Бомбардир")
     p.bal(); give(700, 1_000_000_000)
 
-    print("\n== Пенальти: API")
-    cfg = p.get("/api/v2/penalty/config").json()
-    check("конфиг: 5 ударов, 2 уровня, таблица вратаря", cfg["shots"] == 5 and len(cfg["levels"]) == 2 and cfg["keeper_pay"] == penalty.KEEPER_PAY, cfg)
-    check("«Пенальти» и «Вирт. футбол» в мастерстве и картах", all(g in w2base.GAMES and g in powercards.CARD_GAMES for g in ("penalty", "vfoot")))
-    check("удар без серии → 400", p.post("/api/v2/penalty/kick", {"choice": 0}).status_code == 400)
-    check("выкуп без серии → 400", p.post("/api/v2/penalty/cashout").status_code == 400)
-    check("неизвестный режим → 400", p.post("/api/v2/penalty/start", {"bet": 100, "mode": "x"}).status_code == 400)
-    check("ставка 0 → 400", p.post("/api/v2/penalty/start", {"bet": 0}).status_code == 400)
+    print("\n== Пенальти удалены: возврат незаконченных серий")
+    check("эндпоинтов /penalty больше нет", p.get("/api/v2/penalty/config").status_code == 404 and
+          p.post("/api/v2/penalty/start", {"bet": 100}).status_code in (404, 405))
+    check("таблицы penalty_games после запуска нет", not sql("select 1 from sqlite_master where name='penalty_games'", fetch=True))
+    check("«Вирт. футбол» в мастерстве и картах", "vfoot" in w2base.GAMES and "vfoot" in powercards.CARD_GAMES)
+    U(c, 711, "Вратарь").bal(); U(c, 712, "Звезда").bal()
+    sql("""CREATE TABLE penalty_games (user_id INTEGER PRIMARY KEY, bet INTEGER NOT NULL, mode TEXT NOT NULL, level TEXT NOT NULL,
+        plan TEXT NOT NULL, shots TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL)""")
+    sql("insert into penalty_games values (700, 1000000, 'striker', 'normal', '[]', '[{\"goal\":1},{\"goal\":1}]', 'x')")  # 2 гола → выкуп ×2.18
+    sql("insert into penalty_games values (711, 50000, 'keeper', 'normal', '[]', '[{\"save\":1}]', 'x')")                 # вратарь → ставка
+    sql("insert into penalty_games values (712, 70000, 'striker', 'star', '[]', 'кривой json', 'x')")                     # битые данные → ставка
     t0 = last_tx()
-    r = p.post("/api/v2/penalty/start", {"bet": 1_000_000, "mode": "striker", "level": "normal"})
-    check("серия начата, ставка списана", r.status_code == 200 and kind_sum(700, "game_bet", t0) == -1_000_000, r.text[:200])
-    check("план вратаря не уходит клиенту", "plan" not in r.text and "plan" not in p.get("/api/v2/penalty/state").text)
-    check("вторую серию не начать", p.post("/api/v2/penalty/start", {"bet": 100}).status_code == 400)
-    check("выкуп до первого гола → 400", p.post("/api/v2/penalty/cashout").status_code == 400)
-    check("зона 6 → 400", p.post("/api/v2/penalty/kick", {"choice": 6}).status_code == 400)
-    set_plan(700, [[0, 3]] * 5)  # вратарь всегда прыгает влево
-    j = p.post("/api/v2/penalty/kick", {"choice": 2}).json()
-    check("гол в правую девятку, x1.45", j["shot"]["goal"] and not j["over"] and j["state"]["mult"] == 1.45, j)
-    j = p.post("/api/v2/penalty/kick", {"choice": 5}).json()
-    check("второй гол: x2.18", j["state"]["mult"] == penalty.mult("normal", 2) == 2.18, j["state"])
-    st = p.get("/api/v2/penalty/state").json()
-    check("состояние сохраняется", st["active"] and st["shot"] == 2 and st["cashout"] == 2_180_000, st)
-    t0 = last_tx()
-    j = p.post("/api/v2/penalty/cashout").json()
-    check("выкуп: 1 000 000 × 2.18 = 2 180 000", j["payout"] == 2_180_000 and kind_sum(700, "game_win", t0) == 2_180_000, j)
-    check("серия закрыта", not p.get("/api/v2/penalty/state").json()["active"])
-    # сейв
-    p.post("/api/v2/penalty/start", {"bet": 50_000, "mode": "striker", "level": "star"})
-    set_plan(700, [[0, 1, 3]] * 5)
-    t0 = last_tx()
-    j = p.post("/api/v2/penalty/kick", {"choice": 1}).json()
-    check("сейв: серия окончена, выплаты нет", j["over"] and j["payout"] == 0 and j["shot"]["save"] and kind_sum(700, "game_win", t0) == 0, j)
-    # 5 из 5
-    p.post("/api/v2/penalty/start", {"bet": 10_000, "mode": "striker", "level": "star"})
-    set_plan(700, [[0, 1, 3]] * 5)
-    for i in range(5):
-        j = p.post("/api/v2/penalty/kick", {"choice": 5}).json()
-    check("5 из 5 «Звезда»: выплата сама, x31.04", j["over"] and j["mult"] == penalty.mult("star", 5) == 31.04 and j["payout"] == 310_400, j)
-    # вратарь
-    t0 = last_tx()
-    r = p.post("/api/v2/penalty/start", {"bet": 100_000, "mode": "keeper", "level": "star"})
-    check("режим вратаря: уровень всегда «Обычный»", r.json()["state"]["level"] == "normal" and r.json()["state"]["saves"] == 0, r.text[:200])
-    check("вратарю нельзя выкупать", p.post("/api/v2/penalty/cashout").status_code == 400)
-    check("прыжок 3 → 400", p.post("/api/v2/penalty/kick", {"choice": 3}).status_code == 400)
-    set_plan(700, [0, 4, 2, 5, 1])  # удары бота
-    dives = [0, 1, 2, 0, 0]  # сейв, сейв, сейв, мимо (5 → правый столбец), мимо (1 → центр)
-    for d in dives:
-        j = p.post("/api/v2/penalty/kick", {"choice": d}).json()
-    check("вратарь: 3 сейва → x2.2 = 220 000", j["over"] and j["saves"] == 3 and j["payout"] == 220_000 and kind_sum(700, "game_win", t0) == 220_000, j)
-    rounds = sql("select count(*), sum(bet), sum(payout) from game_rounds where user_id=700 and game='penalty'", fetch=True)[0]
-    check("все 4 серии записаны в раунды игр", rounds == (4, 1_160_000, 2_710_400), rounds)
-    wave2.process()
-    xp = sql("select xp from w2_mastery where user_id=700 and game='penalty'", fetch=True)
-    check("мастерство «Пенальти» растёт", xp and xp[0][0] > 0, xp)
-    journal_ok(700, "пенальти")
+    check("cleanup: 3 серии", removed.cleanup() == 3)
+    check("удар: возвращена сумма выкупа 2 180 000", kind_sum(700, "refund", t0) == 2_180_000, kind_sum(700, "refund", t0))
+    check("вратарь: возвращена ставка 50 000", kind_sum(711, "refund", t0) == 50_000, kind_sum(711, "refund", t0))
+    check("битые удары: возвращена ставка 70 000", kind_sum(712, "refund", t0) == 70_000, kind_sum(712, "refund", t0))
+    check("таблица удалена", not sql("select 1 from sqlite_master where name='penalty_games'", fetch=True))
+    check("повторный запуск ничего не делает", removed.cleanup() == 0 and kind_sum(700, "refund", t0) == 2_180_000)
+    check("формула выкупа как в игре: «Звезда» 5 голов = ×31.04", removed._pen_refund(10_000, "striker", "star", [1] * 5) == 310_400)
+    for u_ in (700, 711, 712):
+        journal_ok(u_, f"возврат пенальти {u_}")
 
     print("\n== Виртуальный футбол: API")
     t = p.get("/api/v2/vfoot/tour").json()

@@ -68,7 +68,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   await tab('mines'); $('mn-mines').value = 3; $$('[data-action="mn-start"]')[0].click(); await sleep(1200); check('мины: партия началась (25 ячеек)', $$('.mcell').length === 25 && $('mn-setup').classList.contains('hidden'));
   $$('.mcell')[12].click(); await sleep(1200); check('мины: ячейка открыта или подрыв', $$('.mcell.safe').length === 1 || /БУМ/.test($('mn-res').textContent));
   if ($$('.mcell.safe').length) { $('mn-cashout').click(); await sleep(1200); check('мины: кэшаут', /\+\d/.test($('mn-res').textContent), $('mn-res').textContent); }
-  await tab('plinko'); await sleep(300); check('plinko: таблица множителей', $$('#pl-mults span').length === 13); $$('[data-action="pl-drop"]')[0].click(); await sleep(4000); check('plinko: результат', /x[\d.]+/.test($('pl-res').textContent), $('pl-res').textContent);
+  check('plinko удалён', !$('plinko'));
   await tab('dice'); $$('[data-action="dc-go"]')[0].click(); await sleep(1800); check('dice: результат', $('dc-res').textContent.length > 0, $('dc-res').textContent);
   await tab('wheel'); $$('[data-action="wh-go"]')[0].click(); await sleep(5200); check('колесо: результат', $('wh-res').textContent.length > 0, $('wh-res').textContent);
   await tab('coin'); $$('[data-action="cn-go"]')[0].click(); await sleep(2300); check('монетка: результат', $('cn-res').textContent.length > 0, $('cn-res').textContent);

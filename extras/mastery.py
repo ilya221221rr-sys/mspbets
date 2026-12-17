@@ -12,7 +12,7 @@ import os
 
 from fastapi import APIRouter, Body, HTTPException, Request
 
-from . import core, powercards, w2base
+from . import core, powercards, removed, w2base
 from .core import all_, auth, db, money, touch_user, user_lock
 
 router = APIRouter(prefix="/api/v2/w2/mastery")
@@ -73,6 +73,8 @@ def state(conn, uid):
         x = int(xp.get(g, 0))
         lv = level_for(x)
         ready = [L for L in range(2, lv + 1) if f"mastery:{g}:{L}" not in claimed]
+        if g in removed.REMOVED and not ready:
+            continue        # игра удалена (extras/removed.py) — показываем, только пока есть что забрать
         ready_total += len(ready)
         nxt = min(MAX_LEVEL, lv + 1)
         games.append({"game": g, "name": name, "icon": icon, "xp": x, "level": lv, "title": title_for(lv), "max": lv >= MAX_LEVEL,

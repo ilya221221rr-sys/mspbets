@@ -17,7 +17,8 @@ SCHEMA = [
         user_id INTEGER NOT NULL, key TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (user_id, key))""",
 ]
 
-# ключ игры в game_rounds → (название, эмодзи)
+# ключ игры в game_rounds → (название, эмодзи). plinko / keno / penalty — удалённые игры (extras/removed.py):
+# остаются только для подписей старых раундов и незабранных наград «Мастерства».
 GAMES = {
     "tower": ("Башня", "🗼"), "mines": ("Мины", "💣"), "plinko": ("Plinko", "🔻"), "dice": ("Dice", "🎲"),
     "wheel": ("Колесо", "🎡"), "coin": ("Монетка", "🪙"), "keno": ("Кено", "❄️"), "gifts": ("Подарки", "🎁"),

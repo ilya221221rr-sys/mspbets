@@ -103,7 +103,6 @@
       <button class="hub-card wide" data-tab="crash" style="--hc:#22D3EE"><span class="hub-ico">🚀</span><span class="hub-name">Краш</span><span class="hub-sub">Нажми «Играть» · забери до крэша · RTP 96%</span></button>
       <button class="hub-card wide" data-tab="slots" style="--hc:#FF5DAE"><span class="hub-ico">🎰</span><span class="hub-name">Слоты · демо</span><span class="hub-sub">Pragmatic Play, Hacksaw (Le Zeus) и другие · без трат PTS</span></button>
       <button class="hub-card" data-tab="mines" style="--hc:#FF5D7A"><span class="hub-ico">💣</span><span class="hub-name">Мины</span><span class="hub-sub">Поле 5×5 · RTP 97%</span></button>
-      <button class="hub-card" data-tab="plinko" style="--hc:#B26BFF"><span class="hub-ico">🔮</span><span class="hub-name">Plinko</span><span class="hub-sub">До x1000 · RTP 96%</span></button>
       <button class="hub-card" data-tab="dice" style="--hc:#2EE59D"><span class="hub-ico">🎲</span><span class="hub-name">Dice</span><span class="hub-sub">Свой шанс · RTP 97%</span></button>
       <button class="hub-card" data-tab="wheel" style="--hc:#FFC93C"><span class="hub-ico">🎡</span><span class="hub-name">Колесо</span><span class="hub-sub">До x10 · RTP 95.8%</span></button>
       <button class="hub-card wide" data-tab="blackjack" style="--hc:#2EE59D"><span class="hub-ico">🃏</span><span class="hub-name">Блэкджек</span><span class="hub-sub">Набери 21 · блэкджек 3:2 · RTP ≈ 99%</span></button>

@@ -1,5 +1,5 @@
 /* ==========================================================
-   MSPBETS — новогодние игры: Кено, «Подарки под ёлкой», Хай-Лоу.
+   MSPBETS — новогодние игры: «Подарки под ёлкой», Хай-Лоу.
    Результат всегда определяет сервер (extras/newgames.py), здесь только отрисовка.
    Подключается после остальных скриптов и использует мост window.MSP.
    ========================================================== */
@@ -27,89 +27,9 @@
   if (hub) {
     hub.insertAdjacentHTML('afterbegin', `
       <button class="hub-card wide" data-tab="gifts" style="--hc:#FF5D5D"><span class="ng-new">NEW</span><span class="hub-ico">🎁</span><span class="hub-name">Подарки под ёлкой</span><span class="hub-sub">3 коробки · открой одну · до x1000 · RTP 96%</span></button>
-      <button class="hub-card wide" data-tab="keno" style="--hc:#5BC8FF"><span class="ng-new">NEW</span><span class="hub-ico">❄️</span><span class="hub-name">Кено «Снежинки»</span><span class="hub-sub">40 чисел · выбери до 10 · до x10 000 · RTP ≈ 96%</span></button>
       <button class="hub-card wide" data-tab="hilo" style="--hc:#7CFFB2"><span class="ng-new">NEW</span><span class="hub-ico">🃏</span><span class="hub-name">Хай-Лоу</span><span class="hub-sub">Выше или ниже? Серия растёт · забирай когда хочешь · RTP 97%</span></button>`);
   }
   const back = '<button class="back" type="button" data-tab="games">← Игры</button>';
-
-  // ==========================================================
-  //  КЕНО
-  // ==========================================================
-  sec('keno', `${back}
-    <div class="panel-head"><h2>Кено «Снежинки»</h2><p>Выбери от 1 до 10 чисел — сервер вытянет 10 снежинок из 40. Чем больше совпадений, тем выше множитель.</p></div>
-    <div class="gcard">
-      <div class="mines-info"><div><small>Выбрано</small><b id="kn-cnt">0 / 10</b></div><div><small>Совпало</small><b id="kn-hit">—</b></div><div><small>Множитель</small><b id="kn-mult">—</b></div></div>
-      <div class="kn-grid" id="kn-grid"></div>
-      <div class="res-pop" id="kn-res"></div>
-      <div class="kn-pay" id="kn-pay"></div>
-      <div class="btn-row" style="margin:8px 0"><button class="btn btn-ghost" type="button" data-action="kn-auto">🎲 Случайные 5</button><button class="btn btn-ghost" type="button" data-action="kn-clear">Очистить</button></div>
-      ${U.betBox('kn-bet', 100)}
-      <button class="btn btn-primary btn-block btn-lg" type="button" style="margin-top:10px" id="kn-play" data-action="kn-play">Играть</button>
-      <div class="rtp-note" id="kn-rtp">Числа выбираешь ты, вытягивает сервер. Таблица выплат показана выше и зависит от того, сколько чисел выбрано.</div>
-    </div>`);
-  const KN = { cfg: null, picks: new Set(), busy: false, shown: false };
-  function knGrid() {
-    let h = '';
-    for (let i = 1; i <= 40; i++) h += `<button type="button" class="kn-cell" data-action="kn-pick" data-n="${i}">${i}</button>`;
-    $('kn-grid').innerHTML = h;
-  }
-  function knRender() {
-    $$('#kn-grid .kn-cell').forEach((c) => { c.classList.toggle('on', KN.picks.has(Number(c.dataset.n))); });
-    const k = KN.picks.size;
-    $('kn-cnt').textContent = k + ' / 10';
-    const t = KN.cfg && KN.cfg.tables[String(k)];
-    $('kn-pay').innerHTML = t
-      ? '<span class="kn-pl">Угадал →</span>' + Object.keys(t).map((h) => `<span class="kn-pc" data-h="${h}"><b>${h}</b><i>${mx(t[h])}</i></span>`).join('')
-      : '<span class="kn-pl">Выбери числа — появится таблица выплат</span>';
-    if (KN.cfg && k) $('kn-rtp').textContent = `Выбрано ${k} — RTP этой ставки ${String(KN.cfg.rtp[String(k)]).replace('.', ',')}%. Числа вытягивает сервер.`;
-  }
-  M.tabs.keno = async () => {
-    navGames();
-    if (!KN.cfg) { try { KN.cfg = await api('/api/v2/ng/keno/config'); } catch (e) { fail(e); } }
-    if (!$('kn-grid').children.length) knGrid();
-    knRender();
-  };
-  M.actions['kn-pick'] = (el) => {
-    if (KN.busy) return;
-    if (KN.shown) { KN.shown = false; $$('#kn-grid .kn-cell').forEach((c) => c.classList.remove('hit', 'draw', 'miss')); res('kn-res', '', ''); $('kn-hit').textContent = '—'; $('kn-mult').textContent = '—'; }
-    const n = Number(el.dataset.n);
-    if (KN.picks.has(n)) KN.picks.delete(n);
-    else if (KN.picks.size < 10) KN.picks.add(n);
-    else { haptic('error'); return; }
-    haptic('light'); knRender();
-  };
-  M.actions['kn-clear'] = () => { if (KN.busy) return; KN.picks.clear(); KN.shown = false; $$('#kn-grid .kn-cell').forEach((c) => c.classList.remove('hit', 'draw', 'miss')); res('kn-res', '', ''); knRender(); };
-  M.actions['kn-auto'] = () => {
-    if (KN.busy) return;
-    KN.picks.clear(); KN.shown = false; $$('#kn-grid .kn-cell').forEach((c) => c.classList.remove('hit', 'draw', 'miss')); res('kn-res', '', '');
-    while (KN.picks.size < 5) KN.picks.add(1 + Math.floor(Math.random() * 40));
-    haptic('light'); knRender();
-  };
-  M.actions['kn-play'] = async () => {
-    if (KN.busy) return;
-    if (!KN.picks.size) { fail(new Error('Выбери хотя бы одно число')); return; }
-    KN.busy = true; const btn = $('kn-play'); btn.disabled = true;
-    try {
-      const picks = [...KN.picks];
-      const r = await post('/api/v2/ng/keno/play', { bet: U.bet('kn-bet'), picks });
-      KN.shown = true;
-      $$('#kn-grid .kn-cell').forEach((c) => c.classList.remove('hit', 'draw', 'miss'));
-      const cells = Object.fromEntries($$('#kn-grid .kn-cell').map((c) => [c.dataset.n, c]));
-      let hits = 0;
-      for (const n of r.draw) {
-        const c = cells[n]; const mine = KN.picks.has(n);
-        c.classList.add(mine ? 'hit' : 'draw'); if (mine) hits++;
-        $('kn-hit').textContent = hits + ' из ' + picks.length; haptic(mine ? 'medium' : 'light');
-        if (!lite()) await sleep(120);
-      }
-      picks.forEach((n) => { if (!r.draw.includes(n)) cells[n].classList.add('miss'); });
-      $('kn-hit').textContent = r.hits.length + ' из ' + picks.length;
-      $('kn-mult').textContent = r.mult ? mx(r.mult) : 'x0';
-      $$('#kn-pay .kn-pc').forEach((p) => p.classList.toggle('now', Number(p.dataset.h) === r.hits.length));
-      res('kn-res', r.payout > 0 ? (r.win ? 'win' : '') : 'lose', r.payout > 0 ? `${r.win ? 'Выигрыш' : 'Возврат части'}: +${fmt(r.payout)} PTS (${mx(r.mult)})` : 'Мимо — повезёт в следующий раз');
-      haptic(r.win ? 'success' : 'light'); U.after(r);
-    } catch (e) { fail(e); } finally { KN.busy = false; btn.disabled = false; }
-  };
 
   // ==========================================================
   //  ПОДАРКИ ПОД ЁЛКОЙ

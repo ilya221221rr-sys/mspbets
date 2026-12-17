@@ -1,11 +1,9 @@
 """
-extras/newgames.py — новогодняя волна игр: Кено, «Подарки под ёлкой», Хай-Лоу.
+extras/newgames.py — новогодняя волна игр: «Подарки под ёлкой», Хай-Лоу (Кено «Снежинки» удалено).
 
 Все игры — на виртуальные баллы PTS, результат определяет сервер (криптостойкий core.RNG), клиент только рисует.
 RTP считается из честных вероятностей и показывается игроку:
 
-  * Кено ........ поле 40 чисел, выбираешь 1–10, сервер вытягивает 10. Таблицы выплат строятся из гипергеометрического
-                  распределения (RTP ≈ 96%), максимум x10 000.
   * Подарки ..... под ёлкой 3 коробки, открываешь одну. Три режима (тихая ночь / снежный ком / Дед Мороз), RTP 96%.
   * Хай-Лоу ..... карта выше или ниже? Серия угаданных карт растёт множителем, забрать можно после любой угаданной
                   (ничья — в пользу игрока), множитель = 97% / шанс. Потолок x1000 — выплата автоматическая.
@@ -38,73 +36,6 @@ def _finish_round(conn, uid, game, bet, payout, detail, note):
     core.log_round(conn, uid, game, bet, payout, payout / bet if bet else 0, detail)
     core.game_done(conn, uid, game)
     return core.balance_of(conn, uid)
-
-
-# ==========================================================================
-#  КЕНО
-# ==========================================================================
-KENO_N, KENO_DRAW, KENO_MAX_PICKS = 40, 10, 10
-KENO_TARGET, KENO_CAP, KENO_ALPHA = 0.96, 10000, 0.9
-
-
-def _kp(k, h):
-    """Вероятность угадать ровно h из k выбранных (гипергеометрическое распределение)."""
-    return math.comb(k, h) * math.comb(KENO_N - k, KENO_DRAW - h) / math.comb(KENO_N, KENO_DRAW)
-
-
-def keno_table(k):
-    """{число угаданных: множитель}. Подбор масштаба c так, чтобы RTP ≈ 96% (с округлением вниз до сотых)."""
-    hmin = max(1, math.ceil(k * 0.3)) if k >= 3 else 1
-    hs = [h for h in range(hmin, k + 1) if _kp(k, h) > 0]
-
-    def mults(c):
-        return {h: min(KENO_CAP, math.floor(100 * c * _kp(k, h) ** -KENO_ALPHA) / 100) for h in hs}
-
-    lo, hi = 1e-6, 10.0
-    for _ in range(80):
-        mid = (lo + hi) / 2
-        rtp = sum(_kp(k, h) * v for h, v in mults(mid).items())
-        lo, hi = (lo, mid) if rtp > KENO_TARGET else (mid, hi)
-    return mults(lo)
-
-
-KENO = {k: keno_table(k) for k in range(1, KENO_MAX_PICKS + 1)}
-KENO_RTP = {k: sum(_kp(k, h) * v for h, v in t.items()) for k, t in KENO.items()}
-
-
-@router.get("/keno/config")
-def keno_config(request: Request):
-    auth(request)
-    return {"n": KENO_N, "draw": KENO_DRAW, "max_picks": KENO_MAX_PICKS, "max_bet": MAX_BET,
-            "tables": {str(k): {str(h): m for h, m in t.items()} for k, t in KENO.items()},
-            "rtp": {str(k): round(v * 100, 2) for k, v in KENO_RTP.items()}}
-
-
-@router.post("/keno/play")
-def keno_play(request: Request, body: dict = Body(...)):
-    user = auth(request)
-    uid = int(user["id"])
-    bet = core.check_amount(body.get("bet"), 1, MAX_BET)
-    raw = body.get("picks")
-    if not isinstance(raw, list):
-        raise HTTPException(400, "Выберите числа")
-    try:
-        picks = sorted({int(x) for x in raw})
-    except Exception:
-        raise HTTPException(400, "Неверные числа")
-    if not (1 <= len(picks) <= KENO_MAX_PICKS) or picks[0] < 1 or picks[-1] > KENO_N:
-        raise HTTPException(400, f"Выберите от 1 до {KENO_MAX_PICKS} чисел (1–{KENO_N})")
-    with user_lock(uid), db() as conn:
-        touch_user(conn, user)
-        core.game_bet(conn, uid, bet, "keno", f"Ставка: Кено ({len(picks)} чисел)")
-        draw = sorted(RNG.sample(range(1, KENO_N + 1), KENO_DRAW))
-        hits = sorted(set(picks) & set(draw))
-        mult = KENO[len(picks)].get(len(hits), 0)
-        payout = core.pay(bet, mult) if mult else 0
-        bal = _finish_round(conn, uid, "keno", bet, payout, {"picks": picks, "draw": draw, "hits": len(hits), "mult": mult},
-                            f"Выигрыш: Кено ({len(hits)} из {len(picks)})")
-    return {"ok": True, "draw": draw, "hits": hits, "mult": mult, "payout": payout, "win": payout > bet, "balance": bal,
-            "unlocked": core.pop_unlocked()}
 
 
 # ==========================================================================

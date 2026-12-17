@@ -224,10 +224,15 @@ def init_schema():
 # --------------------------------------------------------------------------
 # Единый баланс и журнал
 # --------------------------------------------------------------------------
+adjust_guard = adjust_after = None   # 🛡 проверка аккаунта (extras/verify.py): блок операций и автопроверка крупных выигрышей
+
+
 def adjust(conn, uid, delta, kind, note="", ref=None):
     """Изменить баланс И записать операцию в журнал. Возвращает новый баланс.
     Списание атомарно: UPDATE ... WHERE balance >= сумма (нельзя уйти в минус)."""
     delta = int(delta)
+    if adjust_guard and delta:
+        adjust_guard(conn, uid, delta, kind)
     if delta < 0:
         cur = conn.execute(
             "UPDATE users SET balance=balance+? WHERE user_id=? AND balance>=?",
@@ -245,6 +250,8 @@ def adjust(conn, uid, delta, kind, note="", ref=None):
             "INSERT INTO transactions (user_id, amount, balance_after, kind, note, ref, created_at) VALUES (?,?,?,?,?,?,?)",
             (uid, delta, row[0], kind, (note or "")[:200], ref, now_iso()),
         )
+        if adjust_after:
+            adjust_after(conn, uid, delta, kind, row[0])
     return row[0]
 
 
@@ -350,7 +357,6 @@ ACH = {
     "upgrade_10": ("Мастер апгрейда", "10 успешных апгрейдов", "🛠️", 1500, "upgrades_won", 10),
     "crash_10x": ("Космонавт", "Забери x10 в Краше", "🛸", 500, "crash_best_x", 10),
     "mines_10": ("Сапёр", "Открой 10 ячеек в одной партии Мин", "💣", 500, "mines_best", 10),
-    "plinko_big": ("Шарик-везунчик", "Выиграй x50 в Plinko", "🔮", 800, "plinko_best_x", 50),
     "big_win": ("Крупный куш", "Выигрыш от 10 000 PTS за раз", "💰", 1000, "biggest_win", 10000),
     "ref_3": ("Душа компании", "3 друга сделали ставки по твоей ссылке", "🤝", 1500, "refs_paid", 3),
     "collector": ("Полный сет", "Собери коллекцию кейса целиком", "🏆", 1000, "collections_done", 1),
