@@ -9,7 +9,7 @@ extras/wave1.py — подключение «первой волны» MSP 3.0:
   * tower.py      — игра «Башня» (9 этажей, 5 сложностей, RTP 97%);
   * newgames.py   — новогодние игры: Кено, «Подарки под ёлкой», Хай-Лоу;
   * xpcurve.py    — разовый переход на новую кривую опыта профиля с сохранением уровней;
-  * penalty.py    — игра «Пенальти» (бьёшь сам или стоишь в воротах);
+  * removed.py    — удалённые игры (Plinko, Кено, Пенальти): возврат незаконченных серий «Пенальти»;
   * vfoot.py      — «Виртуальный футбол»: мгновенный матч реальных клубов с трансляцией;
   * dotalive.py   — 🔴 «Dota 2 Live»: просмотр идущих турнирных матчей (счёт, золото, герои, предметы, карта);
   * cslive.py     — 🔴 CS2 live в ленте: счёт карт и раундов, live-ставки (линия Fonbet), расчёт в фоновой сверке;
@@ -34,7 +34,7 @@ import time
 
 from fastapi import APIRouter, Request
 
-from . import accaperks, askai, betcards, betcheck, resched, betview, comeback, core, cslive, deposits, dotabet, dotalive, esmarkets, livebets, oddsprobe, freebets, newgames, penalty, plus, seasonpass, streams, tower, vfoot, webauth, xpcurve
+from . import accaperks, askai, betcards, betcheck, resched, betview, comeback, core, cslive, deposits, dotabet, dotalive, esmarkets, livebets, oddsprobe, freebets, newgames, plus, removed, seasonpass, streams, tower, vfoot, webauth, xpcurve
 from . import legal  # 📄 документы: /about, /terms, /rules, /privacy (extras/legal.py)
 from .core import auth, db
 
@@ -42,11 +42,11 @@ log = logging.getLogger("mspbets.wave1")
 router = APIRouter(prefix="/api/v2/wave1")
 
 ROUTERS = (router, accaperks.router, freebets.router, seasonpass.router, betcards.router, comeback.router, tower.router, newgames.router,
-           penalty.router, vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router, cslive.router,
+           vfoot.router, deposits.router, dotalive.router, dotabet.router, oddsprobe.router, cslive.router,
            webauth.router, webauth.root_router, askai.router, esmarkets.router, betview.router, streams.router, betcheck.router,
            legal.router)
 SCHEMA = [*freebets.SCHEMA, *accaperks.SCHEMA, *seasonpass.SCHEMA, *comeback.SCHEMA, *tower.SCHEMA, *newgames.SCHEMA, *xpcurve.SCHEMA,
-          *penalty.SCHEMA, *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA, *webauth.SCHEMA, *esmarkets.SCHEMA, *streams.SCHEMA, *resched.SCHEMA]
+          *deposits.SCHEMA, *dotabet.SCHEMA, *cslive.SCHEMA, *webauth.SCHEMA, *esmarkets.SCHEMA, *streams.SCHEMA, *resched.SCHEMA]
 TICK = 60
 LIVE_HISTORY = livebets   # app.py: live-ставки в истории и их выкуп (extras.livebets)
 
@@ -57,6 +57,7 @@ def init():
             conn.execute(s)
     with core.db() as conn:
         accaperks.init(conn, plus.meta_get, plus.meta_set)
+    removed.cleanup()   # удалённые игры: возврат незаконченных серий «Пенальти» (extras/removed.py)
     try:  # разовый переход на новую кривую опыта с сохранением уровней (extras/xpcurve.py)
         xpcurve.migrate(plus.meta_get, plus.meta_set)
     except Exception as e:

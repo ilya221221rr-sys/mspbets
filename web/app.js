@@ -754,7 +754,7 @@
   // ---------- Навигация ----------
   async function showTab(name) {
     $$('.panel').forEach((p) => p.classList.toggle('hidden', p.id !== name));
-    const PARENT = { slots: 'games', crash: 'games', mines: 'games', plinko: 'games', dice: 'games', wheel: 'games', coin: 'games', blackjack: 'games', ledger: 'profile', achievements: 'profile', referral: 'profile', support: 'profile', social: 'profile', player: 'profile', history: 'profile', news: 'profile', 'news-article': 'profile', rating: 'profile' };
+    const PARENT = { slots: 'games', crash: 'games', mines: 'games', dice: 'games', wheel: 'games', coin: 'games', blackjack: 'games', ledger: 'profile', achievements: 'profile', referral: 'profile', support: 'profile', social: 'profile', player: 'profile', history: 'profile', news: 'profile', 'news-article': 'profile', rating: 'profile' };
     $$('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === (PARENT[name] || name)));
     if (window.MSP && MSP.leave) MSP.leave(name);
     window.scrollTo({ top: 0 });

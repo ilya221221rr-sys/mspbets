@@ -1,5 +1,5 @@
 """
-Самопроверка новогодних игр (Кено, Подарки, Хай-Лоу) и модельных кэфов ленты:
+Самопроверка новогодних игр (Подарки, Хай-Лоу; Кено удалено) и модельных кэфов ленты:
     python tests/newgames_selftest.py
 Локальная база, Turso не трогается; сеть (ESPN) подменяется заглушкой.
 """
@@ -80,8 +80,6 @@ def main():
     from extras import feed, newgames as ng
     with TestClient(A.app) as c:
         print("== математика ==")
-        check("Кено: RTP каждой таблицы 94–96%", all(0.94 <= v <= 0.9601 for v in ng.KENO_RTP.values()), ng.KENO_RTP)
-        check("Кено: максимум x10000", max(m for t in ng.KENO.values() for m in t.values()) <= 10000)
         check("Подарки: RTP режимов = 96%", all(abs(ng.gift_rtp(k) - 0.96) < 1e-9 for k in ng.GIFT_MODES), [ng.gift_rtp(k) for k in ng.GIFT_MODES])
         check("Подарки: веса ≤ 10000", all(sum(v[2].values()) <= 10000 for v in ng.GIFT_MODES.values()))
         n = 200000
@@ -94,30 +92,13 @@ def main():
         ev = sum(ng.hilo_p(r, "hi") * ng.hilo_step(1.0, r, "hi") for r in range(2, 13)) / 11
         check("Хай-Лоу: ожидание шага ≈ 97%", 0.95 < ev < 0.98, ev)
 
-        print("== Кено ==")
+        print("== Кено удалено ==")
         u = U(c, 7001, "Keno"); u.get("/api/v2/me"); give(7001, 10_000_000)
-        cfg = u.get("/api/v2/ng/keno/config").json()
-        check("keno/config отдаёт таблицы", "10" in cfg["tables"] and cfg["n"] == 40)
-        b0 = u.bal()
-        r = u.post("/api/v2/ng/keno/play", {"bet": 1000, "picks": [1, 2, 3, 4, 5]})
-        check("keno/play 200", r.status_code == 200, r.text)
-        d = r.json()
-        check("вытянуто 10 разных чисел", len(set(d["draw"])) == 10 and all(1 <= x <= 40 for x in d["draw"]))
-        want = ng.KENO[5].get(len(d["hits"]), 0)
-        check("множитель по таблице", d["mult"] == want and d["payout"] == core.pay(1000, want) if want else d["payout"] == 0)
-        check("баланс = было − ставка + выплата (+ награды за достижения)", u.bal() == b0 - 1000 + d["payout"] + sum(x.get("reward", 0) for x in d["unlocked"]), (u.bal(), b0, d))
-        for bad in ([], [0], [41], list(range(1, 12)), "x", [1, 1, 1]):
-            rb = u.post("/api/v2/ng/keno/play", {"bet": 10, "picks": bad})
-            if bad == [1, 1, 1]:
-                check("дубли сворачиваются в одно число", rb.status_code == 200)
-            else:
-                check(f"keno: плохие числа {str(bad)[:20]} → 400", rb.status_code == 400, rb.text)
-        check("keno: ставка больше баланса → 400", u.post("/api/v2/ng/keno/play", {"bet": 10**12, "picks": [1]}).status_code == 400)
-        wins = 0
+        check("keno/config и keno/play больше нет (404/405)", u.get("/api/v2/ng/keno/config").status_code in (404, 405)
+              and u.post("/api/v2/ng/keno/play", {"bet": 10, "picks": [1]}).status_code in (404, 405))
+        check("в модуле нет таблиц кено", not hasattr(ng, "KENO"))
         for _ in range(60):
-            rr = u.post("/api/v2/ng/keno/play", {"bet": 10, "picks": [1]}).json()
-            wins += 1 if rr["hits"] else 0
-        check("keno 1 число: ~25% попаданий (5–45%)", 3 <= wins <= 27, wins)
+            u.post("/api/v2/ng/gifts/open", {"bet": 10, "mode": "cozy", "box": 0})
 
         print("== Подарки ==")
         b0 = u.bal()
@@ -167,7 +148,7 @@ def main():
         check("на тузе «выше» всегда выигрывает → 400", u.post("/api/v2/ng/hilo/guess", {"dir": "hi"}).status_code == 400)
         sql("DELETE FROM hilo_games WHERE user_id=7001")
         rows = sql("SELECT game, COUNT(*) FROM game_rounds WHERE user_id=7001 GROUP BY game", fetch=True)
-        check("раунды попали в журнал игр", {"keno", "gifts", "hilo"} <= {r_[0] for r_ in rows}, rows)
+        check("раунды попали в журнал игр", {"gifts", "hilo"} <= {r_[0] for r_ in rows}, rows)
         tx = sql("SELECT COUNT(*) FROM transactions WHERE user_id=7001 AND kind='game_bet'", fetch=True)[0][0]
         check("ставки в журнале операций", tx >= 60, tx)
 
@@ -187,7 +168,7 @@ def main():
     check("лиг стало больше 25", len(feed.LEAGUES) > 25, len(feed.LEAGUES))
     check("окно ≥ 96 ч и лимиты подняты", feed.WINDOW_H >= 96 and feed.PER_LEAGUE >= 30 and feed.MAX_OPEN >= 300)
     from extras import support, analytics
-    for word in ("Башня", "Рулетка", "Кено", "Хай-Лоу", "Подарки", "джекпот", "Дуэли"):
+    for word in ("Башня", "Рулетка", "Хай-Лоу", "Подарки", "джекпот", "Дуэли"):
         check(f"промт поддержки знает «{word}»", word.lower() in support.SYSTEM_PROMPT.lower())
     check("промт аналитики знает NFL и модельные кэфы", "NFL" in analytics.SYSTEM_PROMPT and "рассчитаны автоматически" in analytics.SYSTEM_PROMPT)
 

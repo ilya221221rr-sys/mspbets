@@ -24,6 +24,7 @@ import libsql
 _real = libsql.connect
 libsql.connect = lambda *a, **k: _real(DB)
 import app as A
+from extras import removed  # noqa: E402
 from extras import boss, core, games, markets, mastery, plus, powercards, ptsreset, w2base, wave2, weekmode  # noqa: F401
 from fastapi.testclient import TestClient
 
@@ -161,7 +162,7 @@ def main():
         s = a.sum()
         check("сводка: режим, босс, карты, мастерство", all(k in s for k in ("mode", "boss", "cards", "mastery")) and s["mode"]["key"] == "draw", list(s))
         check("босс недели есть, 5 этапов, урон 0", s["boss"]["max_stage"] == 5 and s["boss"]["dmg"] == 0 and s["boss"]["boss"]["name"])
-        check(f"мастерство: {len(s['mastery']['games'])} игр, всё на 1 уровне", len(s["mastery"]["games"]) == len(w2base.GAMES) and all(g["level"] == 1 for g in s["mastery"]["games"]))
+        check(f"мастерство: {len(s['mastery']['games'])} игр, всё на 1 уровне", len(s["mastery"]["games"]) == len(set(w2base.GAMES) - removed.REMOVED) and all(g["level"] == 1 for g in s["mastery"]["games"]))
         check("карта дня доступна", s["cards"]["daily_ready"] is True and s["cards"]["daily_count"] == 1)
         r = a.post("/api/v2/w2/cards/daily")
         check("карта дня получена", r.status_code == 200 and len(r.json()["cards"]) == 1 and r.json()["state"]["total"] == 1, r.text)
@@ -280,12 +281,12 @@ def main():
         check("та же часовая карта повторно → 400", (card(302, "fire") or x.post("/api/v2/w2/cards/activate", {"type": "fire"})).status_code == 400)
         t0 = last_tx()
         rnd(302, "dice", 100_000, 300_000)   # +200 000 чистыми
-        rnd(302, "plinko", 500_000, 0)       # −500 000
+        rnd(302, "coin", 500_000, 0)       # −500 000
         d0 = dmg(302)
         tick()
         check("Огненный час: +15% от 200 000 = 30 000", kind_sum(302, "w2_card", t0) == 30_000, kind_sum(302, "w2_card", t0))
         check("Удар ×3: урон 30% (30к + 15к за выигрыш + 150к) × 3 = 585 000", dmg(302) - d0 == 585_000, dmg(302) - d0)
-        check("Мастерство ×2: Dice 2×2=4, Plinko 1×2=2", mxp(302, "dice") == 4 and mxp(302, "plinko") == 2, (mxp(302, "dice"), mxp(302, "plinko")))
+        check("Мастерство ×2: Dice 2×2=4, Монетка 1×2=2", mxp(302, "dice") == 4 and mxp(302, "coin") == 2, (mxp(302, "dice"), mxp(302, "coin")))
         sql("update w2_cards set expires_at=? where user_id=302 and type='cash' and status='active'", (core.now_iso(),))
         t0 = last_tx()
         powercards.process()
@@ -354,22 +355,31 @@ def main():
         print("\n== мастерство")
         mu = U(c, 320, "Мастер"); mu.bal(); give(320, 100_000_000)
         for i in range(130):
-            rnd(320, "keno", 1000, 2000 if i % 2 else 0)   # 65 выигрышей: 65×2 + 65×1 = 195 опыта
-        rnd(320, "keno", 50, 500)  # ставка меньше 100 — без опыта
+            rnd(320, "hilo", 1000, 2000 if i % 2 else 0)   # 65 выигрышей: 65×2 + 65×1 = 195 опыта
+        rnd(320, "hilo", 50, 500)  # ставка меньше 100 — без опыта
         tick()
-        check("Кено: 195 опыта", mxp(320, "keno") == 195, mxp(320, "keno"))
-        m = next(g for g in mu.sum()["mastery"]["games"] if g["game"] == "keno")
+        check("Хай-Лоу: 195 опыта", mxp(320, "hilo") == 195, mxp(320, "hilo"))
+        m = next(g for g in mu.sum()["mastery"]["games"] if g["game"] == "hilo")
         check(f"уровень {mastery.level_for(195)} (нужно 15·(L−1)²), к получению {m['ready']}", m["level"] == 4 and m["ready"] == 3, m)
         b0 = mu.bal()
-        r = mu.post("/api/v2/w2/mastery/claim", {"game": "keno"})
+        r = mu.post("/api/v2/w2/mastery/claim", {"game": "hilo"})
         exp = (2 + 3 + 4) * mastery.REWARD_STEP
         check(f"награды за уровни 2–4: {exp}", r.status_code == 200 and r.json()["reward"] == exp and mu.bal() - b0 == exp, r.text)
-        check("повторно → 400", mu.post("/api/v2/w2/mastery/claim", {"game": "keno"}).status_code == 400)
-        sql("update w2_mastery set xp=? where user_id=320 and game='keno'", (mastery.xp_for(10),))
+        check("повторно → 400", mu.post("/api/v2/w2/mastery/claim", {"game": "hilo"}).status_code == 400)
+        sql("update w2_mastery set xp=? where user_id=320 and game='hilo'", (mastery.xp_for(10),))
         r = mu.post("/api/v2/w2/mastery/claim", {})
         check("уровни 5–10 разом: PTS + 2 карты (5 — редкая, 10 — эпическая)", r.status_code == 200 and len(r.json()["cards"]) == 2 and
               sorted(c_["rarity"] for c_ in r.json()["cards"]) == ["epic", "rare"], r.text)
-        check("звание на 10 уровне — «Мастер»", next(g for g in mu.sum()["mastery"]["games"] if g["game"] == "keno")["title"] == "Мастер")
+        check("звание на 10 уровне — «Мастер»", next(g for g in mu.sum()["mastery"]["games"] if g["game"] == "hilo")["title"] == "Мастер")
+        # удалённая игра (extras/removed.py): видна, только пока есть незабранные награды
+        sql("insert into w2_mastery(user_id, game, xp) values(320, 'keno', ?)", (mastery.xp_for(3),))
+        g_ = next((g for g in mu.sum()["mastery"]["games"] if g["game"] == "keno"), None)
+        check("удалённое Кено с незабранными наградами видно в «Мастерстве»", g_ is not None and g_["ready"] == 2, g_)
+        b0 = mu.bal(); r = mu.post("/api/v2/w2/mastery/claim", {"game": "keno"})
+        check("награды за удалённую игру забираются", r.status_code == 200 and mu.bal() - b0 == (2 + 3) * mastery.REWARD_STEP, r.text)
+        check("после этого Кено скрыто", all(g["game"] != "keno" for g in mu.sum()["mastery"]["games"]))
+        for gk in ("plinko", "penalty"):
+            check(f"«{gk}» без опыта не показывается", all(g["game"] != gk for g in mu.sum()["mastery"]["games"]))
         journal_ok(320, "мастерство")
 
         print("\n== режим недели")

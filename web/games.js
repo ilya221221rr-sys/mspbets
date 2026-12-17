@@ -1,5 +1,5 @@
 /* ==========================================================
-   MSPBETS — игры: Краш, Мины, Plinko, Dice, Колесо, Монетка.
+   MSPBETS — игры: Краш, Мины, Dice, Колесо, Монетка.
    Клиент только рисует: ставки, броски и результаты решает сервер.
    ========================================================== */
 (() => {
@@ -189,57 +189,6 @@
     finally { MN.busy = false; mnRender(); }
   };
   M.actions['mn-cash'] = async () => { try { const r = await post('/api/v2/games/mines/cashout'); MN.over = { positions: r.positions, revealed: r.revealed, hit: -1 }; MN.st = null; $('mn-res').className = 'res-pop win'; $('mn-res').textContent = `+${fmt(r.payout)} PTS (x${x2(r.mult)})`; U.after(r); haptic('success'); mnRender(); } catch (e) { fail(e); } };
-
-  // ==========================================================
-  //  PLINKO
-  // ==========================================================
-  panel('plinko', head('Plinko', 'Шарик падает по колышкам · чем дальше от центра, тем больше множитель') + `
-    <div class="plinko-wrap"><canvas id="pl-canvas" width="720" height="660"></canvas><div class="pl-mults" id="pl-mults"></div></div>
-    <div class="gcard" style="margin-top:12px"><div class="label">Ряды</div><div class="seg3" id="pl-rows">${[8, 10, 12, 14, 16].map((r) => `<button class="seg-btn ${r === 12 ? 'active' : ''}" data-action="pl-rows" data-v="${r}">${r}</button>`).join('')}</div>
-      <div class="label" style="margin-top:10px">Риск</div><div class="seg3" id="pl-risk"><button class="seg-btn" data-action="pl-risk" data-v="low">Низкий</button><button class="seg-btn active" data-action="pl-risk" data-v="medium">Средний</button><button class="seg-btn" data-action="pl-risk" data-v="high">Высокий</button></div>
-      <div style="margin-top:10px">${U.betBox('pl-bet', 100)}</div><div class="res-pop" id="pl-res"></div>
-      <button class="btn btn-primary btn-block btn-lg" id="pl-go" data-action="pl-drop">Бросить шарик</button><div class="rtp-note" id="pl-rtp"></div></div>`);
-  const PL = { rows: 12, risk: 'medium', busy: false, balls: [] };
-  function plLayout() {
-    const W = 720, top = 40, bottom = 640, dy = (bottom - top) / PL.rows, dx = (W - 80) / (PL.rows + 2);
-    return { W, top, dy, dx, peg: (i, j) => ({ x: W / 2 + (j - (i + 2) / 2) * dx, y: top + i * dy }) };
-  }
-  // колышки рисуются один раз в offscreen-canvas и потом просто копируются (раньше — ~100 дуг на каждый кадр)
-  function plPegs() {
-    if (PL.pegCache && PL.pegCache.rows === PL.rows) return PL.pegCache.cv;
-    const cv = document.createElement('canvas'); cv.width = 720; cv.height = 660; const g = cv.getContext('2d'), L = plLayout();
-    g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath();
-    for (let i = 0; i < PL.rows; i++) for (let j = 0; j < i + 3; j++) { const p = L.peg(i, j); g.moveTo(p.x + 6, p.y); g.arc(p.x, p.y, 6, 0, 7); }
-    g.fill(); PL.pegCache = { rows: PL.rows, cv }; return cv;
-  }
-  function plDraw(ballsOn) {
-    const c = $('pl-canvas'), g = PL.g || (PL.g = c.getContext('2d')); g.clearRect(0, 0, 720, 660); g.drawImage(plPegs(), 0, 0);
-    (ballsOn || []).forEach((b) => { g.beginPath(); g.arc(b.x, b.y, 22, 0, 7); g.fillStyle = 'rgba(255,201,60,.25)'; g.fill(); g.beginPath(); g.arc(b.x, b.y, 13, 0, 7); g.fillStyle = '#FFC93C'; g.fill(); });
-  }
-  async function plRender() {
-    const cfg = (await config()).plinko[PL.rows][PL.risk];
-    $('pl-mults').innerHTML = cfg.mult.map((m, i) => `<span data-i="${i}" style="background:${colorOf(m)}">${m >= 100 ? Math.round(m) : m}x</span>`).join('');
-    $('pl-rtp').textContent = `RTP ${cfg.rtp}% · шанс крайней ячейки ${cfg.prob[0]}%`; plDraw();
-  }
-  M.tabs.plinko = plRender;
-  M.actions['pl-rows'] = (el) => { if (PL.busy) return; PL.rows = Number(el.dataset.v); document.querySelectorAll('#pl-rows .seg-btn').forEach((b) => b.classList.toggle('active', b === el)); plRender(); };
-  M.actions['pl-risk'] = (el) => { if (PL.busy) return; PL.risk = el.dataset.v; document.querySelectorAll('#pl-risk .seg-btn').forEach((b) => b.classList.toggle('active', b === el)); plRender(); };
-  M.actions['pl-drop'] = async () => {
-    if (PL.busy) return; PL.busy = true; $('pl-go').disabled = true; $('pl-res').textContent = '';
-    try {
-      const r = await post('/api/v2/games/plinko', { bet: U.bet('pl-bet'), rows: PL.rows, risk: PL.risk }); const L = plLayout();
-      let off = 0; const pos = [{ x: L.W / 2, y: 14 }];
-      for (let i = 0; i < PL.rows; i++) { const p = L.peg(i, 0); off += r.path[i] ? 0.5 : -0.5; pos.push({ x: L.W / 2 + off * L.dx, y: L.top + i * L.dy + L.dy * 0.55 }); }
-      pos.push({ x: L.W / 2 + off * L.dx, y: 652 });
-      for (let k = 1; k < pos.length; k++) {
-        const a = pos[k - 1], b = pos[k], t0 = performance.now(), dur = k === pos.length - 1 ? 220 : 150;
-        await new Promise((res) => { const f = (now) => { const t = Math.min(1, (now - t0) / dur); plDraw([{ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t - Math.sin(t * Math.PI) * 14 }]); t < 1 ? requestAnimationFrame(f) : res(); }; requestAnimationFrame(f); });
-        haptic('light');
-      }
-      plDraw(); const cell = document.querySelector(`#pl-mults span[data-i="${r.slot}"]`); if (cell) { cell.classList.add('hit'); setTimeout(() => cell.classList.remove('hit'), 1400); }
-      $('pl-res').className = 'res-pop ' + (r.payout >= r.mult * 0 && r.mult >= 1 ? 'win' : 'lose'); $('pl-res').textContent = `x${r.mult} · ${r.payout > 0 ? '+' : ''}${fmt(r.payout)} PTS`; U.after(r);
-    } catch (e) { fail(e); } finally { PL.busy = false; $('pl-go').disabled = false; }
-  };
 
   // ==========================================================
   //  DICE

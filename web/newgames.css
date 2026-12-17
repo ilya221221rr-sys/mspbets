@@ -1,14 +1,7 @@
-/* MSPBETS — новогодние игры (web/newgames.js): Кено, Подарки, Хай-Лоу. Только классы ng-/kn-/gf-/hl-. */
+/* MSPBETS — новогодние игры (web/newgames.js): Подарки, Хай-Лоу. Только классы ng-/kn- (таблица призов)/gf-/hl-. */
 .ng-new { position: absolute; top: 10px; right: 12px; z-index: 1; font-size: 10px; font-weight: 800; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; background: linear-gradient(135deg, #FF5D5D, #FF9A3C); color: #fff; }
 
 /* Кено */
-.kn-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; margin: 12px 0 8px; }
-.kn-cell { aspect-ratio: 1; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line-2); font-weight: 800; font-size: 13px; color: var(--muted); box-shadow: inset 0 -3px 0 rgba(0, 0, 0, .22); transition: transform .12s, background .2s; }
-.kn-cell:active { transform: scale(.92); }
-.kn-cell.on { background: linear-gradient(160deg, #3d6fd9, #25408f); border-color: #8fb4ff; color: #fff; }
-.kn-cell.draw { background: linear-gradient(160deg, #565d80, #2f3350); border-color: #9aa3d4; color: #fff; animation: pop .25s; }
-.kn-cell.hit { background: linear-gradient(160deg, #1d8a68, #0f4a39); border-color: var(--win); color: #fff; animation: pop .25s; box-shadow: 0 0 14px rgba(46, 229, 157, .55); }
-.kn-cell.miss { opacity: .45; }
 .kn-pay { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 6px 0; min-height: 34px; }
 .kn-pl { font-size: 11.5px; color: var(--muted); margin-right: 2px; }
 .kn-pc { display: inline-flex; flex-direction: column; align-items: center; padding: 3px 8px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--line); line-height: 1.15; }
@@ -43,4 +36,4 @@
 .hl-hi { background: linear-gradient(135deg, #1d8a68, #2EE59D); color: #04261b; } .hl-lo { background: linear-gradient(135deg, #c2394f, #FF5D7A); color: #fff; }
 .hl-btns .btn:disabled { opacity: .4; }
 @keyframes hl-flip { from { transform: rotateY(90deg); } to { transform: rotateY(0); } }
-.lite .kn-cell.draw, .lite .kn-cell.hit, .lite .gf-box.shake, .lite .hl-card.flip { animation: none !important; }
+.lite .gf-box.shake, .lite .hl-card.flip { animation: none !important; }

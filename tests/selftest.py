@@ -120,12 +120,10 @@ with TestClient(A.app) as c:
     d = u.post("/api/v2/games/dice", {"bet": 100, "chance": 50, "direction": "under"}).json(); check("dice mult 1.94", d["mult"] == 1.94, d)
     d = u.post("/api/v2/games/dice", {"bet": 100, "chance": 1, "direction": "over"}).json(); check("dice mult 97 при 1%", d["mult"] == 97.0, d)
     w = u.post("/api/v2/games/wheel", {"bet": 100}).json(); check("колесо", "index" in w and w["mult"] in games.WHEEL)
-    p = u.post("/api/v2/games/plinko", {"bet": 100, "rows": 16, "risk": "high"}).json(); check("plinko", len(p["path"]) == 16 and p["mult"] == games.PLINKO[16]["high"][0][p["slot"]])
+    check("plinko удалён (404/405)", u.post("/api/v2/games/plinko", {"bet": 100, "rows": 16, "risk": "high"}).status_code in (404, 405))
     cfg = u.get("/api/v2/games/config").json()
     check("RTP wheel 95.8%", abs(cfg["wheel"]["rtp"] - 95.8) < 0.01, cfg["wheel"]["rtp"])
-    for r_ in (8, 12, 16):
-        for k in ("low", "medium", "high"):
-            check(f"RTP plinko {r_}/{k} = {cfg['plinko'][str(r_)][k]['rtp']}%", 95.0 <= cfg["plinko"][str(r_)][k]["rtp"] <= 97.0)
+    check("в config нет plinko", "plinko" not in cfg)
     # мины
     ms = u.post("/api/v2/games/mines/start", {"bet": 100, "mines": 3}); check("мины старт", ms.status_code == 200, ms.text)
     check("вторая партия запрещена", u.post("/api/v2/games/mines/start", {"bet": 100, "mines": 3}).status_code == 400)

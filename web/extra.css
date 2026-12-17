@@ -68,12 +68,6 @@
 .mines-info div { background: var(--bg-2); border-radius: 12px; padding: 8px 4px; } .mines-info small { display: block; color: var(--muted); font-size: 10.5px; }
 .mines-info b { font-family: var(--font-display); font-size: 14px; }
 
-/* ---- plinko ---- */
-.plinko-wrap { position: relative; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); overflow: hidden; }
-.plinko-wrap canvas { display: block; width: 100%; height: 330px; }
-.pl-mults { display: flex; gap: 3px; padding: 6px 6px 8px; }
-.pl-mults span { flex: 1; text-align: center; font-size: 9.5px; font-weight: 800; padding: 6px 0; border-radius: 6px; color: #0b0c14; transition: transform .2s; }
-.pl-mults span.hit { transform: translateY(5px) scale(1.12); box-shadow: 0 0 12px #fff; }
 
 /* ---- dice ---- */
 .dice-board { text-align: center; padding: 18px 10px 8px; }
@@ -179,7 +173,7 @@
 /* ---------- Производительность ---------- */
 .panel.hidden { display: none; }
 .ck, .pt { contain: layout paint; }
-.plinko-wrap canvas, .cr-stage canvas { will-change: auto; }
+.cr-stage canvas { will-change: auto; }
 /* «лёгкий режим» (слабые телефоны / экономия движения): без декоративных анимаций */
 .lite .panel, .lite .modal, .lite .dialog, .lite .sheet, .lite .toast, .lite .mcell.safe, .lite .mcell.mine { animation: none !important; }
 .lite .skeleton { animation: none !important; }

@@ -1,8 +1,8 @@
 """
-extras/games.py — мини-игры на баллы: Мины, Plinko, Dice, Колесо, Монетка.
+extras/games.py — мини-игры на баллы: Мины, Dice, Колесо, Монетка (Plinko удалено).
 
 Все игры «доказуемо честные по математике»: RTP фиксирован и показывается игроку
-(Dice/Мины/Монетка ~97%, Plinko ~96%, Колесо 95.8%), результат определяется
+(Dice/Мины/Монетка ~97%, Колесо 95.8%), результат определяется
 криптостойким ГСЧ на сервере, клиент ничего не решает.
 Любое списание/начисление идёт через core.adjust → журнал операций.
 """
@@ -17,23 +17,6 @@ from .core import RNG, all_, auth, db, now_iso, one, touch_user, user_lock
 router = APIRouter(prefix="/api/v2/games")
 
 MAX_BET = core.MAX_BET_GAMES  # максимум 1 млрд PTS (env MAX_BET_GAMES)
-
-# ------------------------------- Plinko -------------------------------
-PLINKO_G = {"low": 1.5, "medium": 3.8, "high": 7.0}
-PLINKO_ROWS = (8, 10, 12, 14, 16)
-
-
-def plinko_table(rows, risk):
-    g = PLINKO_G[risk]
-    raw = [math.exp(g * (abs(k - rows / 2) / (rows / 2)) ** 2) for k in range(rows + 1)]
-    pr = [math.comb(rows, k) / 2 ** rows for k in range(rows + 1)]
-    s = 0.96 / sum(a * b for a, b in zip(raw, pr))
-    mult = [round(r * s, 2) for r in raw]
-    rtp = sum(m * p for m, p in zip(mult, pr))
-    return mult, pr, rtp
-
-
-PLINKO = {r: {k: plinko_table(r, k) for k in PLINKO_G} for r in PLINKO_ROWS}
 
 # ------------------------------- Колесо -------------------------------
 WHEEL_COUNTS = {0: 27, 1.2: 7, 1.5: 9, 2: 4, 3: 1, 5: 1, 10: 1}  # 50 секторов, RTP 95.8%
@@ -74,10 +57,6 @@ def _round_end(conn, uid, game, bet, payout, detail):
 def config(request: Request):
     auth(request)
     return {
-        "plinko": {
-            str(r): {k: {"mult": v[0], "prob": [round(p * 100, 4) for p in v[1]], "rtp": round(v[2] * 100, 2)} for k, v in d.items()}
-            for r, d in PLINKO.items()
-        },
         "wheel": {"segments": WHEEL, "rtp": round(WHEEL_RTP * 100, 2)},
         "coin": {"mult": COIN_MULT, "rtp": round(COIN_MULT * 50, 2)},
         "dice": {"rtp": DICE_EDGE * 100},
@@ -158,30 +137,6 @@ def wheel(request: Request, body: dict = Body(...)):
         payout = core.pay(bet, mult)
         bal = _round_end(conn, uid, "wheel", bet, payout, {"index": idx, "mult": mult})
     return {"ok": True, "index": idx, "mult": mult, "win": payout > 0, "payout": payout, "balance": bal, "unlocked": core.pop_unlocked()}
-
-
-# ------------------------------- Plinko -------------------------------
-@router.post("/plinko")
-def plinko(request: Request, body: dict = Body(...)):
-    user = auth(request)
-    uid = int(user["id"])
-    bet = core.check_amount(body.get("bet"), 1, MAX_BET)
-    rows = int(body.get("rows", 12))
-    risk = str(body.get("risk", "medium"))
-    if rows not in PLINKO or risk not in PLINKO_G:
-        raise HTTPException(400, "Неверные параметры")
-    table = PLINKO[rows][risk][0]
-    with user_lock(uid), db() as conn:
-        touch_user(conn, user)
-        core.game_bet(conn, uid, bet, "plinko", "Ставка: Plinko")
-        path = [RNG.randrange(2) for _ in range(rows)]
-        slot = sum(path)
-        mult = table[slot]
-        payout = core.pay(bet, mult)
-        if mult >= 1:
-            core.set_max(conn, uid, "plinko_best_x", int(mult))
-        bal = _round_end(conn, uid, "plinko", bet, payout, {"rows": rows, "risk": risk, "slot": slot})
-    return {"ok": True, "path": path, "slot": slot, "mult": mult, "payout": payout, "win": payout > bet, "balance": bal, "unlocked": core.pop_unlocked()}
 
 
 # ------------------------------- Мины -------------------------------

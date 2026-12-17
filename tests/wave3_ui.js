@@ -1,4 +1,4 @@
-// UI-проверка «Пенальти», «Виртуального футбола» и «Вкладов» (jsdom).
+// UI-проверка удаления «Пенальти»/Plinko/Кено, «Виртуального футбола» и «Вкладов» (jsdom).
 // Запуск (свежая база): LOCAL_DB=/tmp/ui/X.db PLUS_BG=0 python tests/serve_local.py,
 //   затем LOCAL_DB=/tmp/ui/X.db NODE_PATH=/tmp/ui/node_modules node tests/wave3_ui.js
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -55,42 +55,14 @@ const num = (t) => Number(String(t).replace(/[^\d]/g, ''));
   // диалог подтверждения — сразу «ОК»
   const okDialog = async () => { await sleep(150); $('dialog-ok').click(); };
 
-  console.log('\n== Пенальти');
+  console.log('\n== Удалённые игры');
   await M.showTab('games'); await sleep(400);
-  const pc = $$('#games .hub-card[data-tab="penalty"]')[0];
-  check('карточка «Пенальти» в хабе', !!pc && /Пенальти/.test(pc.textContent) && /RTP 97%/.test(pc.textContent), pc && pc.textContent);
-  pc.click(); await sleep(800);
-  check('экран «Пенальти» открыт, «Игры» подсвечены', !$('penalty').classList.contains('hidden') && ($$('.nav-btn.active')[0] || {}).dataset?.tab === 'games');
-  check('ворота: 6 зон, неактивны до старта', $$('#pn-goal .pn-zone').length === 6 && $$('#pn-goal .pn-zone.live').length === 0);
-  check('таблица множителей: 1 гол x1.45 … 5 голов x7.36', /x1\.45/.test($('pn-table').textContent) && /x7\.36/.test($('pn-table').textContent), $('pn-table').textContent);
-  $('pn-bet').value = '100000';
-  let b0 = bal();
-  d.querySelector('[data-action="pn-start"]').click(); await sleep(900);
-  check('старт: ставка списана, зоны активны, «Забей хотя бы один»', bal() <= b0 - 100000 + 20000 && $$('#pn-goal .pn-zone.live').length === 6 && /Забей/.test($('pn-cashout').textContent) && $('pn-cashout').disabled, [b0, bal()]);
-  sql(`UPDATE penalty_games SET plan='[[0,3],[0,3],[0,3],[0,3],[0,3]]' WHERE user_id=${uid}`);
-  $$('#pn-goal .pn-zone')[2].click(); await sleep(800);
-  check('гол: ⚽ в зоне, точка серии, множитель 1.45x', $$('#pn-goal .pn-zone.goal').length === 1 && $$('#pn-dots .pn-dot.ok').length === 1 && $('pn-mult').textContent === '1.45x', $('pn-mult').textContent);
-  check('вратарь прыгнул влево (класс dl), зоны прыжка подсвечены', $('pn-keeper').classList.contains('dl') && $$('#pn-goal .pn-zone.dive').length === 2);
-  $$('#pn-goal .pn-zone')[5].click(); await sleep(800);
-  check('кнопка «Забрать 218 000 PTS»', /Забрать\s218\s000 PTS/.test($('pn-cashout').textContent) && !$('pn-cashout').disabled, $('pn-cashout').textContent);
-  const b1 = bal();
-  $('pn-cashout').click(); await sleep(900);
-  check('забрал +218 000, снова настройки', bal() >= b1 + 218000 && /\+218\s000/.test($('pn-res').textContent) && !$('pn-setup').classList.contains('hidden'), [b1, bal(), $('pn-res').textContent]);
-
-  // вратарь
-  $$('#pn-modes .pn-mode[data-v="keeper"]')[0].click(); await sleep(200);
-  check('режим вратаря: выбора сложности нет, таблица сейвов', $('pn-lvbox').classList.contains('hidden') && /x18\.00/.test($('pn-table').textContent), $('pn-table').textContent);
-  $('pn-bet').value = '10000';
-  d.querySelector('[data-action="pn-start"]').click(); await sleep(900);
-  check('вратарь: 3 кнопки прыжка, кнопки «Забрать» нет', !$('pn-cols').classList.contains('hidden') && $$('#pn-cols button').length === 3 && $('pn-cashout').classList.contains('hidden'));
-  sql(`UPDATE penalty_games SET plan='[0,0,0,0,0]' WHERE user_id=${uid}`);
-  for (let i = 0; i < 2; i++) { $$('#pn-cols button')[0].click(); await sleep(700); }
-  check('2 сейва: «2 из 5», выплата 10 000', $('pn-mult').textContent === '2 из 5' && num($('pn-cash').textContent) === 10000, [$('pn-mult').textContent, $('pn-cash').textContent]);
-  // уходим и возвращаемся — серия на месте
-  await M.showTab('games'); await sleep(300); await M.showTab('penalty'); await sleep(800);
-  check('после перехода — та же серия вратаря', !$('pn-cols').classList.contains('hidden') && $('pn-mult').textContent === '2 из 5');
-  for (let i = 0; i < 3; i++) { $$('#pn-cols button')[0].click(); await sleep(700); }
-  check('5 сейвов: x18 = +180 000', /5 сейва! \+180\s000/.test($('pn-res').textContent) && !$('pn-setup').classList.contains('hidden'), $('pn-res').textContent);
+  for (const [key, name] of [['penalty', 'Пенальти'], ['plinko', 'Plinko'], ['keno', 'Кено']]) {
+    check(`карточки «${name}» в хабе нет`, !$$(`#games .hub-card[data-tab="${key}"]`).length && !new RegExp(name).test($('games').textContent));
+    check(`панели «${name}» нет`, !$(key));
+  }
+  check('скрипты и стили пенальти не подключены', !$$('script[src*="penalty"], link[href*="penalty"]').length);
+  check('сетка подарков осталась', $$('#games .hub-card[data-tab="gifts"]').length === 1);
 
   console.log('\n== Виртуальный футбол');
   await M.showTab('games'); await sleep(400);
