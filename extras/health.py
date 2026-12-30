@@ -277,13 +277,22 @@ def _wrap_line_get():
     if getattr(orig, "_health", False):
         return
 
-    def get(path, params, timeout):
+    def get(path, params, timeout, headers=None):
+        # headers подхватывается только если оригинал принимает 4-й аргумент (тестовые апператы — нет)
+        if headers is not None:
+            try:
+                import inspect
+                sig = inspect.signature(orig)
+                _ok = len(sig.parameters) >= 4 or any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+            except (TypeError, ValueError):
+                _ok = False
+            headers = headers if _ok else None
         if path != "/events/listBase":
-            return orig(path, params, timeout)
+            return orig(path, params, timeout) if headers is None else orig(path, params, timeout, headers)
         who, before, t0 = _caller(2), rss_mb(), time.time()
         item = {"t": t0, "who": who, "before": before, "size": 0, "sec": 0.0, "after": before, "err": None}
         try:
-            res = orig(path, params, timeout)
+            res = orig(path, params, timeout) if headers is None else orig(path, params, timeout, headers)
             item["size"] = res[1]
             return res
         except Exception as e:
@@ -343,9 +352,15 @@ def snapshot():
                      "held": round(time.perf_counter() - o._w0, 1) if o._w0 is not None else 0, "n": o._n}
                     for o in list(_open.values()) if o._n]
         tot = dict(_tot)
+    try:
+        from . import fononline
+        fol = fononline.stats()
+    except Exception:
+        fol = {}
     return {
         "mem": {"rss": rss, "peak": round(st.get("VmHWM", 0) / 1024, 1) if st else None, "limit": LIMIT_MB,
                 "threads": st.get("Threads"), "uptime": round(now - _t_start), "samples": samples, "lines": lines},
+        "line": fol,
         "db": {"tracking": _state["installed"], "busy_hour": busy_h, "busy_day": busy_d, "busy": busy, "slow": slow,
                "callers": callers, "open": sorted(open_now, key=lambda x: -x["held"])[:10], "total": tot,
                "since": round(_t_start), "slow_hold": SLOW_HOLD, "slow_dur": SLOW_DUR},

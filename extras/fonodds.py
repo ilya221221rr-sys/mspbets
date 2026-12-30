@@ -43,7 +43,7 @@ HOSTS = [h.strip().rstrip("/") for h in (os.getenv("FONBET_HOSTS") or
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/131.0 Safari/537.36")
 F_T1, F_T2 = 921, 923
-DISC_TTL = int(os.getenv("FONBET_DISC_TTL", "180"))     # полная линия — не чаще раза в 3 мин
+DISC_TTL = int(os.getenv("FONBET_DISC_TTL", "600"))     # полная линия — не чаще раза в 10 мин (Render: 5 ГБ/мес)
 DISC_RETRY = 60                                         # после ошибки поиска — через минуту
 POLL_TTL = float(os.getenv("FONBET_POLL_TTL", "3"))     # снимок матча — не чаще раза в 3 с
 STALE_S = float(os.getenv("FONBET_STALE", "20"))        # снимок старше — рынки закрыты
@@ -67,14 +67,23 @@ BO_TOUR_RE = re.compile(r"\bbo\s*([1-7])\b", re.I)
 
 
 # ------------------------------- сеть -------------------------------
-def _http_get(path, params, timeout):
-    """GET по адресам линии с переключением на следующий при ошибке. Возвращает (json, байт)."""
+def _http_get(path, params, timeout, headers=None):
+    """GET по адресам линии с переключением на следующий при ошибке. Возвращает (json, байт).
+
+    headers — дополнительные заголовки (например, If-Modified-Since для conditional-запросов).
+    HTTP 304 (не изменилось) возвращает (None, 0) — тело не шло.
+    """
     err = None
     for k in range(len(HOSTS)):
         i = (_host["i"] + k) % len(HOSTS)
         try:
-            r = requests.get(HOSTS[i] + path, params=params, timeout=timeout,
-                             headers={"User-Agent": UA, "Referer": "https://fon.bet/", "Accept": "application/json"})
+            h = {"User-Agent": UA, "Referer": "https://fon.bet/", "Accept": "application/json"}
+            if headers:
+                h.update(headers)
+            r = requests.get(HOSTS[i] + path, params=params, timeout=timeout, headers=h)
+            if r.status_code == 304:
+                _host["i"] = i
+                return None, 0
             r.raise_for_status()
             raw = r.content or b""
             if raw[:2] == b"\x1f\x8b":       # бывает gzip без Content-Encoding
@@ -194,7 +203,8 @@ def discover(feed_events):
     feeds = _by_kind(feed_events)
     every = [ev for evs in feeds.values() for ev in evs]
     try:
-        line, _ = _http_get("/events/listBase", {"lang": "ru", "scopeMarket": 1600}, LINE_TIMEOUT)
+        from . import fononline
+        line = fononline.get_line()          # общий кэш линии (TTL FONLINE_TTL, 304-обход)
         by_kind = {k: sport_matches(line, k) for k in SPORT_RE}
         del line
         ms = by_kind["dota"]
@@ -558,3 +568,8 @@ def _reset_for_tests():
         _rk.clear()
         _bo_hint.clear()
         _mode.pop("auto_on", None)
+    try:
+        from . import fononline
+        fononline.reset()
+    except Exception:
+        pass

@@ -1,7 +1,8 @@
 """
 extras/esmarkets.py — 🎮 доп. рынки на киберспорт (Dota 2 и CS2) из ленты: прематч и live.
 
-1. Прематч-кэфы П1/П2 по линии Fonbet. Раз в ESM_DISC_TTL (12 мин) фон качает полную линию (listBase), находит пары
+1. Прематч-кэфы П1/П2 по линии Fonbet. Раз в ESM_DISC_TTL (15 мин) фон берёт полную линию из общего кэша (extras/fononline.py,
+   одна загрузка на fonodds+esmarkets), находит пары
    «матч ленты ↔ матч Fonbet» по названиям команд (fonodds.pair) и для ближайших матчей — полный снимок события
    (/events/event). Кэфы букмекера → вероятности без его маржи → наша маржа 8% (esports_odds.apply_margin) → в events.
    Нет матча в линии / рынок закрыт — остаются кэфы модели Эло (extras/esports_odds.py не трогаем). Хук в feed.panda_matches
@@ -81,7 +82,7 @@ DELAY = float(os.getenv("ESM_DELAY", "5"))
 CONFIRM_WINDOW = 30
 CLOSE_P = 0.95                  # live: исход почти решён — рынок закрыт
 HIDE_P = 0.03                   # исходы с вероятностью < 3% (или > 97%) не показываем
-DISC_TTL = int(os.getenv("ESM_DISC_TTL", "720"))              # полная линия для прематча — раз в 12 мин
+DISC_TTL = int(os.getenv("ESM_DISC_TTL", "900"))              # полная линия для прематча — раз в 15 мин (Render: 5 ГБ/мес)
 DISC_RETRY = 120
 SNAP_TTL = int(os.getenv("ESM_SNAP_TTL", "600"))              # полный снимок матча — раз в 10 мин
 SNAP_PER_RUN = 12
@@ -692,7 +693,8 @@ def discover():
     t0 = time.time()
     try:
         evs = _feed_events()
-        line, _ = fonodds._http_get("/events/listBase", {"lang": "ru", "scopeMarket": 1600}, fonodds.LINE_TIMEOUT)
+        from . import fononline
+        line = fononline.get_line()          # общий кэш линии (TTL FONLINE_TTL, 304-обход)
         by = {k: fonodds.sport_matches(line, k) for k in ("dota", "cs")}
         ids = {m["fid"] for ms in by.values() for m in ms} | {c for ms in by.values() for m in ms for c in m["children"].values()}
         facs = facs_of(line, ids)
@@ -1766,3 +1768,8 @@ def _reset_for_tests():
     _avail.update(t=0.0, data={})
     _watch.update(on=False, targets=[], t=0.0)
     _flagged.clear()
+    try:
+        from . import fononline
+        fononline.reset()
+    except Exception:
+        pass
