@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/tab_matches"
+        android:icon="@drawable/ic_matches"
+        android:title="Матчи" />
+    <item
+        android:id="@+id/tab_express"
+        android:icon="@drawable/ic_express"
+        android:title="Экспресс" />
+    <item
+        android:id="@+id/tab_history"
+        android:icon="@drawable/ic_history"
+        android:title="История" />
+    <item
+        android:id="@+id/tab_profile"
+        android:icon="@drawable/ic_profile"
+        android:title="Профиль" />
+</menu>
