@@ -18,7 +18,7 @@
   if (!main || !matches) return;
 
   const CDN = 'https://cdn.cloudflare.steamstatic.com/apps/dota2/images/dota_react/';
-  const LIST_POLL = 5000, BANNER_POLL = 60000;
+  const LIST_POLL = 10000, BANNER_POLL = 60000;   // опрос списка — раз в 10 с (сервер кэширует /api/events 10 с)
   // экран матча: как часто обновляется кеш сервера (refresh из ответа: Steam 5 с, OpenDota 45 с), но не чаще 5 с
   const matchPoll = () => Math.max(5, Number((DL.game || {}).refresh) || 15) * 1000;
   const curPoll = () => (DL.view === 'match' ? matchPoll() : LIST_POLL);
