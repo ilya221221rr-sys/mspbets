@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.Mspbets" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#162A54</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryVariant">#0F1E3D</item>
+        <item name="colorSecondary">#3E7BFA</item>
+    </style>
+</resources>

@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">MSPBETS</string>
+    <string name="login_hint">Войдите через Telegram, чтобы играть</string>
+    <string name="login_btn">Войти через Telegram</string>
+    <string name="login_start">Создаем ссылку для входа…</string>
+    <string name="login_open_tg">Откройте в Telegram и подтвердите вход:\n%1$s</string>
+    <string name="login_ok">Вход выполнен</string>
+</resources>
