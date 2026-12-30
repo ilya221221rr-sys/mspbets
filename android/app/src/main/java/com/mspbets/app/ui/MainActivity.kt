@@ -2,10 +2,10 @@ package com.mspbets.app.ui
 
 import android.content.Intent
 import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.mspbets.app.App
 import com.mspbets.app.R
-import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
@@ -14,7 +14,6 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // если токен пропал (сброс сеанса) — обратно на вход
         if (app.api.token.isNullOrEmpty()) {
             startActivity(Intent(this, LoginActivity::class.java))
             finish()
@@ -25,9 +24,11 @@ class MainActivity : AppCompatActivity() {
         nav.setOnItemSelectedListener { item ->
             when (item.itemId) {
                 R.id.tab_matches -> show("matches")
-                R.id.tab_express -> show("express")
+                R.id.tab_games -> show("games")
+                R.id.tab_live -> show("live")
                 R.id.tab_history -> show("history")
                 R.id.tab_profile -> show("profile")
+                R.id.tab_support -> show("support")
             }
             true
         }
@@ -42,8 +43,10 @@ class MainActivity : AppCompatActivity() {
         if (prev != null) tr.remove(prev)
         val frag = when (name) {
             "matches" -> MatchesFragment()
-            "express" -> ExpressFragment()
+            "games" -> GamesFragment()
+            "live" -> LiveFragment()
             "history" -> HistoryFragment()
+            "support" -> SupportFragment()
             else -> ProfileFragment()
         }
         tr.add(R.id.fragment_container, frag, "current")
