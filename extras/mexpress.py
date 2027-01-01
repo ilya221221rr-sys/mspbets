@@ -73,6 +73,7 @@ def _parse_legs(raw):
 
 def place(conn, uid, amount, legs, check_odds=True, note_prefix="Экспресс+"):
     """Сделать экспресс (внутри транзакции и user_lock вызывающего). Возвращает (id, total, legs)."""
+    core.check_self_ban(conn, uid)
     changed, priced, total = [], [], 1.0
     for lg in legs:
         ev = markets._event_info(conn, lg["event_id"])

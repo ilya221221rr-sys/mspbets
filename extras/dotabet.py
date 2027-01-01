@@ -452,6 +452,7 @@ def bet_confirm(request: Request, body: dict = Body(...)):
     label = f"{team} — победа ({what})"
     with user_lock(uid), db() as conn:
         touch_user(conn, user)
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -p["amount"], "bet", f"Live-ставка Dota 2: {ev['title']} — {label} (кф {odds:.2f})", ref=f"event:{ev['id']}")
         bid = conn.execute(
             """INSERT INTO dota_live_bets (user_id, event_id, match_id, market, pick, side, team, label, map_no, best_of, wins_home,
