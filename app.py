@@ -365,7 +365,9 @@ async def lifespan(app: FastAPI):
     await extras.shutdown()
     if bot: await bot.session.close()
 
-app = FastAPI(title="MSPBETS API", lifespan=lifespan)
+# автодоки FastAPI (Swagger на /docs, ReDoc на /redoc, openapi.json) отключены —
+# иначе они перекрывают страницу документов проекта /docs (extras/legal.py)
+app = FastAPI(title="MSPBETS API", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 extras.setup(get_db=get_db, validate=validate_init_data, bot=bot, admin_ids=ADMIN_IDS,
              webapp_url=BOT_WEBAPP_URL, bot_username=os.getenv("BOT_USERNAME", "mspbetsbot"))
 extras.register(app)
