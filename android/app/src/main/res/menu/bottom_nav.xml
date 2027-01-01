@@ -5,9 +5,13 @@
         android:icon="@drawable/ic_matches"
         android:title="Матчи" />
     <item
-        android:id="@+id/tab_express"
-        android:icon="@drawable/ic_express"
-        android:title="Экспресс" />
+        android:id="@+id/tab_games"
+        android:icon="@drawable/ic_games"
+        android:title="Игры" />
+    <item
+        android:id="@+id/tab_live"
+        android:icon="@drawable/ic_live"
+        android:title="Live" />
     <item
         android:id="@+id/tab_history"
         android:icon="@drawable/ic_history"
@@ -16,4 +20,8 @@
         android:id="@+id/tab_profile"
         android:icon="@drawable/ic_profile"
         android:title="Профиль" />
+    <item
+        android:id="@+id/tab_support"
+        android:icon="@drawable/ic_support"
+        android:title="Чат" />
 </menu>

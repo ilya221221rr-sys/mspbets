@@ -20,5 +20,32 @@
         </activity>
         <activity android:name=".ui.MainActivity" android:exported="false" />
         <activity android:name=".ui.MatchDetailActivity" android:exported="false" />
+
+        <!-- Игры -->
+        <activity android:name=".ui.CrashActivity" android:exported="false" />
+        <activity android:name=".ui.BlackjackActivity" android:exported="false" />
+        <activity android:name=".ui.CasesActivity" android:exported="false" />
+        <activity android:name=".ui.TowerActivity" android:exported="false" />
+        <activity android:name=".ui.NardsActivity" android:exported="false" />
+        <activity android:name=".ui.RouletteActivity" android:exported="false" />
+        <activity android:name=".ui.HiloActivity" android:exported="false" />
+        <activity android:name=".ui.MinesActivity" android:exported="false" />
+        <activity android:name=".ui.CoinActivity" android:exported="false" />
+        <activity android:name=".ui.DiceActivity" android:exported="false" />
+        <activity android:name=".ui.WheelActivity" android:exported="false" />
+        <activity android:name=".ui.GiftsActivity" android:exported="false" />
+
+        <!-- Live -->
+        <activity android:name=".ui.DotaLiveMatchActivity" android:exported="false" />
+        <activity android:name=".ui.CsLiveMatchActivity" android:exported="false" />
+
+        <!-- Социальность -->
+        <activity android:name=".ui.SocialActivity" android:exported="false" />
+        <activity android:name=".ui.DepositsActivity" android:exported="false" />
+        <activity android:name=".ui.SeasonPassActivity" android:exported="false" />
+        <activity android:name=".ui.DuelsActivity" android:exported="false" />
+        <activity android:name=".ui.DailyWheelActivity" android:exported="false" />
+        <activity android:name=".ui.JackpotActivity" android:exported="false" />
+        <activity android:name=".ui.UpdatesActivity" android:exported="false" />
     </application>
 </manifest>

@@ -36,6 +36,9 @@ class ProfileFragment : Fragment() {
         rv.layoutManager = LinearLayoutManager(requireContext())
         rv.adapter = RatingAdapter(ratings)
         view.findViewById<Button>(R.id.logout_btn).setOnClickListener { logout() }
+        view.findViewById<Button>(R.id.social_btn).setOnClickListener {
+            startActivity(Intent(requireContext(), SocialActivity::class.java))
+        }
         load()
     }
 

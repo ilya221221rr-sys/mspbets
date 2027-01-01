@@ -7,6 +7,9 @@ class App : Application() {
     lateinit var api: Api
         private set
 
+    @Volatile
+    var balance: Int = 0
+
     override fun onCreate() {
         super.onCreate()
         api = Api(BuildConfig.API_BASE)
@@ -23,6 +26,15 @@ class App : Application() {
     fun clearToken() {
         api.token = null
         sessionStore().edit().remove(KEY_TOKEN).apply()
+    }
+
+    /** Загружает профиль и обновляет баланс. Возвращает профиль или null. */
+    fun refreshMe(): org.json.JSONObject? = try {
+        val me = api.me()
+        balance = me.optInt("balance", balance)
+        me
+    } catch (_: Exception) {
+        null
     }
 
     companion object {
