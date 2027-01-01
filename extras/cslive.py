@@ -376,6 +376,7 @@ def bet_confirm(request: Request, body: dict = Body(...)):
     rounds = g["rounds"] or [None, None]
     with user_lock(uid), db() as conn:
         touch_user(conn, user)
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -p["amount"], "bet", f"Live-ставка CS2: {g['title']} — {label} (кф {odds:.2f})", ref=f"event:{g['event_id']}")
         stamp = now_iso()
         conn.execute(

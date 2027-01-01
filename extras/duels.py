@@ -194,6 +194,7 @@ def create(request: Request, body: dict = Body(...)):
             "INSERT INTO duels (code, game, amount, pick, private, creator_id, creator_name, seed, seed_hash, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
             (code, game, amount, pick, private, uid, core.display_name(user), seed, hashlib.sha256(seed.encode()).hexdigest(), now_iso()),
         ).lastrowid
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -amount, "game_bet", f"Дуэль #{did}: ставка ({GAMES[game]})", ref=f"duel:{did}")
         bal = core.balance_of(conn, uid)
         r = one(conn, f"SELECT {_COLS} FROM duels WHERE id=?", (did,))
@@ -241,6 +242,7 @@ def join(request: Request, body: dict = Body(...)):
                            (uid, name, now_iso(), d["id"]))
         if core.changed(cur, conn) != 1:
             raise HTTPException(409, "Вызов уже принят")
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -d["amount"], "game_bet", f"Дуэль #{d['id']}: ставка ({GAMES[d['game']]})", ref=f"duel:{d['id']}")
         creator_wins, detail = resolve(d["seed"], d["id"], uid, d["game"], d["pick"])
         winner = d["creator_id"] if creator_wins else uid

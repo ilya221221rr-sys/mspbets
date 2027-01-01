@@ -201,6 +201,7 @@ ALTERS = [
     "ALTER TABLE predictions ADD COLUMN cashout INTEGER",  # сумма выкупа ординара
     "ALTER TABLE bets ADD COLUMN cashout INTEGER",  # сумма выкупа экспресса
     "ALTER TABLE profiles ADD COLUMN avatar TEXT DEFAULT ''",
+    "ALTER TABLE profiles ADD COLUMN self_ban_until TEXT",  # самозапрет игрока (ISO-время; NULL = нет)
     "ALTER TABLE feed_events ADD COLUMN home_logo TEXT",  # логотип первой команды
     "ALTER TABLE feed_events ADD COLUMN away_logo TEXT",  # логотип второй команды  # выбранная картинка-аватар
 ]
@@ -258,6 +259,65 @@ def adjust(conn, uid, delta, kind, note="", ref=None):
 def balance_of(conn, uid):
     r = one(conn, "SELECT balance FROM users WHERE user_id=?", (uid,))
     return r[0] if r else 0
+
+
+# --------------------------------------------------------------------------
+# Самозапрет игрока («самозапрет на любое время»)
+# Профиль держит self_ban_until (ISO-время с поясом). Пока оно в будущем —
+# любые ставки и игры игрока блокируются. Снять можно самим игроком
+# или по окончании срока (фоновая проверка очищает expired).
+# --------------------------------------------------------------------------
+def _parse_iso(s):
+    if not s:
+        return None
+    try:
+        d = datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except Exception:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def self_ban_until_of(conn, uid):
+    """Возвращает datetime (с поясом) или None, если самозапрет отсутствует/истёк."""
+    r = one(conn, "SELECT self_ban_until FROM profiles WHERE user_id=?", (uid,))
+    if not r or not r[0]:
+        return None
+    d = _parse_iso(r[0])
+    if d is None:
+        return None
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    if d <= datetime.now(timezone.utc):
+        return None  # истёк — как будто нет
+    return d
+
+
+def check_self_ban(conn, uid):
+    """Блокирует ставку/игру, если у игрока активен самозапрет (403). Иначе пропускает."""
+    until = self_ban_until_of(conn, uid)
+    if until is None:
+        return
+    rem = int((until - datetime.now(timezone.utc)).total_seconds())
+    raise HTTPException(403, f"🔒 У вас активен самозапрет: ставки и игры заблокированы ещё ~{rem // 60} мин. "
+                             f"Снять можно в настройках профиля («Самозапрет»).")
+
+
+def set_self_ban(conn, uid, until_iso):
+    conn.execute("UPDATE profiles SET self_ban_until=? WHERE user_id=?", (until_iso, uid))
+
+
+def clear_self_ban(conn, uid):
+    conn.execute("UPDATE profiles SET self_ban_until=NULL WHERE user_id=?", (uid,))
+
+
+def log_op_note(conn, uid, kind, note="", ref=None):
+    """Записать запись в журнал (amount=0) без смены баланса — для аудита действий."""
+    row = one(conn, "SELECT balance FROM users WHERE user_id=?", (uid,))
+    bal = row[0] if row else 0
+    conn.execute(
+        "INSERT INTO transactions (user_id, amount, balance_after, kind, note, ref, created_at) VALUES (?,?,?,?,?,?,?)",
+        (uid, 0, bal, kind, (note or "")[:200], ref, now_iso()),
+    )
 
 
 def pay(bet, mult):
@@ -567,6 +627,7 @@ def log_round(conn, uid, game, bet, payout, mult, detail=None):
 
 def game_bet(conn, uid, amount, game, note=None):
     """Списать ставку мини-игры + XP/задания/турниры."""
+    check_self_ban(conn, uid)
     adjust(conn, uid, -amount, "game_bet", note or f"Ставка: {game}", ref=game)
     on_wager(conn, uid, amount, game)
 

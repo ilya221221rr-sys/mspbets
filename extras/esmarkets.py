@@ -1127,6 +1127,7 @@ def _insert(user, uid, ev, v, g, it, amount, odds, phase):
     score = v.get("score") or [0, 0]
     with user_lock(uid), db() as conn:
         touch_user(conn, user)
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -amount, "bet", f"Ставка {ev['sport']}: {ev['title']} — {label} (кф {odds:.2f})", ref=f"event:{ev['id']}")
         stamp = now_iso()
         conn.execute("""INSERT INTO esm_bets (user_id, event_id, sport, phase, market, pick, label, map_no, best_of, maps_home, maps_away,

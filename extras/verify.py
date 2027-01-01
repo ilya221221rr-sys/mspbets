@@ -54,7 +54,7 @@ SCHEMA = [
 
 MSG = "🛡 Нужна проверка аккаунта: пройдите проверку лица (это минута). До этого операции с баллами недоступны."
 REASONS = {"win": "Крупный выигрыш за короткое время", "grant": "Крупное начисление от администратора",
-           "admin": "Проверку назначил администратор"}
+           "admin": "Проверку назначил администратор", "self_ban": "Снятие самозапрета через поддержку"}
 DEFAULTS = {"auto": True, "win_min": 100_000_000, "win_mult": 4.0, "window": 60, "match_wins": True,
             "grant_min": 100_000_000}
 GAME_KINDS = {"game_bet", "game_win", "case", "sell", "jackpot", "w2_card"}
@@ -215,12 +215,18 @@ def _open(conn, uid, reason, note, by):
 
 
 def _close(conn, uid, how, by):
+    # если проверка была назначена на снятие самозапрета — при закрытии очищать самозапрет
+    reason = (one(conn, "SELECT reason FROM verifications WHERE user_id=? AND status='pending' LIMIT 1", (int(uid),)) or [None])[0]
     n = core.changed(conn.execute(
         "UPDATE verifications SET status=?, resolved_at=?, resolved_by=?, how=? WHERE user_id=? AND status='pending'",
         ("passed" if how == "auto" else "off", now_iso(), by, how, int(uid))), conn)
     with _lock:
         _pending.discard(int(uid))
         _chal.pop(int(uid), None)
+    if n and reason == "self_ban":
+        core.clear_self_ban(conn, int(uid))
+        core.log_op_note(conn, int(uid), "self_ban_removed",
+                         f"Самозапрет снят: проверка аккаунта {'пройдена' if how == 'auto' else 'снята админом'}", ref="self_ban")
     return n
 
 

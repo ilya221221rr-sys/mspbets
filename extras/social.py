@@ -55,8 +55,8 @@ def _daily_status(p):
 
 
 def _profile_row(conn, uid):
-    r = one(conn, "SELECT xp, wagered, bets_count, streak, best_streak, last_daily, frame, badge, bio, notify, hide_bets, referrer_id, ref_paid, COALESCE(avatar, '') FROM profiles WHERE user_id=?", (uid,))
-    keys = ["xp", "wagered", "bets_count", "streak", "best_streak", "last_daily", "frame", "badge", "bio", "notify", "hide_bets", "referrer_id", "ref_paid", "avatar"]
+    r = one(conn, "SELECT xp, wagered, bets_count, streak, best_streak, last_daily, frame, badge, bio, notify, hide_bets, referrer_id, ref_paid, COALESCE(avatar, ''), COALESCE(self_ban_until, '') FROM profiles WHERE user_id=?", (uid,))
+    keys = ["xp", "wagered", "bets_count", "streak", "best_streak", "last_daily", "frame", "badge", "bio", "notify", "hide_bets", "referrer_id", "ref_paid", "avatar", "self_ban_until"]
     return dict(zip(keys, r))
 
 
@@ -87,6 +87,7 @@ def me(request: Request):
     return {
         "user_id": uid, "name": core.display_name(user), "first_name": user.get("first_name"), "username": user.get("username"), "balance": bal, **info,
         "frame": p["frame"], "avatar": p["avatar"], "avatars": [{"key": k, "title": t} for k, t in AVATARS], "badge": p["badge"], "bio": p["bio"], "notify": bool(p["notify"]), "hide_bets": bool(p["hide_bets"]),
+        "self_ban_until": p.get("self_ban_until") or None,
         "frames": unlocked_frames(info["level"], ach), "daily": d, "quests_claimable": claimable,
         "ref_link": f"https://t.me/{core.ctx.bot_username}?start=ref_{uid}", "is_admin": uid in core.ctx.admin_ids,
         "stats": {"wagered": p["wagered"], "bets": p["bets_count"]},

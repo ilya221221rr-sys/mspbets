@@ -27,6 +27,7 @@ def _started(starts_at):
 
 
 def place_single(conn, uid, event_id, choice, points, note_prefix="Ставка"):
+    core.check_self_ban(conn, uid)
     points = core.check_amount(points)
     ev = one(conn, "SELECT status, odds_1, odds_x, odds_2, title, starts_at FROM events WHERE id=?", (int(event_id),))
     if not ev or ev[0] != "open" or _started(ev[5]):
@@ -45,6 +46,7 @@ def place_single(conn, uid, event_id, choice, points, note_prefix="Ставка"
 
 
 def place_express(conn, uid, amount, items):
+    core.check_self_ban(conn, uid)
     amount = core.check_amount(amount)
     if not isinstance(items, list) or len(items) < 2:
         raise HTTPException(400, "Мин. 2 события и сумма > 0")

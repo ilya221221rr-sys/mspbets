@@ -276,6 +276,7 @@ def create(request: Request, body: dict = Body(...)):
         conn.execute("INSERT INTO chess_pvp (code, bet, tc, creator_id, creator_name, creator_color, invited_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
                      (code, bet, tc, uid, _name(user), color, invited, now_iso()))
         g = _row(conn, "code=?", (code,))
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -bet, "game_bet", f"Шахматы с другом #{g['id']}: ставка (вызов)", ref=f"chesspvp:{g['id']}")
         if invited:
             col = {"w": "чёрными", "b": "белыми", "random": "случайным цветом"}[color]
@@ -324,6 +325,7 @@ def accept(request: Request, body: dict = Body(...)):
                            (uid, _name(user), white, black, bank, bank, time.time(), now_iso(), g["id"]))
         if core.changed(cur, conn) != 1:
             raise HTTPException(409, "Вызов только что приняли")
+        core.check_self_ban(conn, uid)
         core.adjust(conn, uid, -int(g["bet"]), "game_bet", f"Шахматы с другом #{g['id']}: ставка", ref=f"chesspvp:{g['id']}")
         g = _row(conn, "id=?", (g["id"],))
         first = "Твой ход — ты играешь белыми." if white == g["creator_id"] else "Ты играешь чёрными, первым ходит соперник."

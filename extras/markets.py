@@ -490,6 +490,7 @@ def find_item(ev, market, pick):
 
 def place_market_bet(conn, uid, event_id, market, pick, amount, seen_odds=None, note_prefix="Ставка"):
     """Одинар на доп. рынок (внутри транзакции и user_lock вызывающего). Возвращает (id, item)."""
+    core.check_self_ban(conn, uid)
     ev = _event_info(conn, event_id)
     if not ev or ev["status"] != "open" or _started(ev["starts_at"]):
         raise HTTPException(400, "Приём ставок закрыт")
