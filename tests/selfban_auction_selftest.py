@@ -102,11 +102,24 @@ with TestClient(A.app) as cli:
     # ставка в игре блокируется
     r = cli.post("/api/v2/games/coin", json={"bet": 1000, "side": "heads"}, headers=H(11))
     check(r.status_code == 403, "мини-игра при самозапрете → 403")
-    # отмена
+    # отмена ТОЛЬКО через поддержку — /cancel не снимает, а направляет
     r = cli.post("/api/v2/selfban/cancel", headers=H(11))
-    check(r.status_code == 200 and not r.json()["active"], "cancel → неактивен")
+    check(r.status_code == 200 and r.json()["cancelled"] is False and "поддержк" in r.json()["message"],
+          "cancel → сообщение про поддержку (не снято)")
+    check(cli.get("/api/v2/selfban", headers=H(11)).json()["active"], "самозапрет всё ещё активен после /cancel")
     r = cli.post("/api/v2/games/coin", json={"bet": 1000, "side": "heads"}, headers=H(11))
-    check(r.status_code == 200, "мини-игра после cancel → OK")
+    check(r.status_code == 403, "мини-игра после /cancel → 403 (самозапрет не снят)")
+    # снятие через проверку (reason self_ban) — как делает ИИ/поддержка
+    from extras import verify
+    with core.db() as conn:
+        verify._open(conn, 11, "self_ban", "Снятие самозапрета: проверка.", None)
+        conn.commit()
+    with core.db() as conn:
+        verify._close(conn, 11, "auto", None)
+        conn.commit()
+    check(not cli.get("/api/v2/selfban", headers=H(11)).json()["active"], "прохождение проверки → самозапрет снят")
+    r = cli.post("/api/v2/games/coin", json={"bet": 1000, "side": "heads"}, headers=H(11))
+    check(r.status_code == 200, "мини-игра после снятия через проверку → OK")
     # самозапрет в /me
     cli.post("/api/v2/selfban", json={"hours": 6}, headers=H(11))
     r = cli.get("/api/v2/me", headers=H(11))

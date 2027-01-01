@@ -99,12 +99,15 @@ def set_ban(request: Request, body: dict = Body(...)):
 
 @router.post("/cancel")
 def cancel(request: Request):
+    """Самозапрет снимается ТОЛЬКО через поддержку: после прохождения проверки аккаунта.
+
+    Игрок не может снять самозапрет сам. Этот эндпоинт только объясняет, как снять через поддержку
+    (включая возможность, что ИИ-помощник поддержки назначит проверку)."""
     user = auth(request)
     uid = int(user["id"])
-    with user_lock(uid), db() as conn:
+    with db() as conn:
         touch_user(conn, user)
-        core.clear_self_ban(conn, uid)
-        core.log_op_note(conn, uid, "self_ban_cancel", "Самозапрет снят")
         st = _state(conn, uid)
-    log.info("selfban: uid=%s снят", uid)
-    return {"ok": True, **st}
+    msg = "Снять самозапрет можно только через поддержку: напишите в «Поддержку» («снять самозапрет»). "
+    msg += "Для снятия назначается проверка аккаунта (лицо в приложении, минута); после её прохождения самозапрет снимется автоматически."
+    return {"ok": False, "cancelled": False, "message": msg, **st}

@@ -56,7 +56,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response
 
-from . import core
+from . import core, verify
 from .core import all_, auth, db, now_iso, one, touch_user
 
 log = logging.getLogger("mspbets.support")
@@ -85,6 +85,7 @@ AI_MAX_TRIES = max(1, int(os.getenv("AI_MAX_TRIES", "5")))
 AI_REFERER = os.getenv("AI_REFERER", "").strip()
 
 HUMAN_MARK = "[[HUMAN]]"
+VERIFY_MARK = "[[VERIFY]]"
 # Игрок просит человека словами — не тратим запрос к ИИ, сразу зовём админа.
 HUMAN_RE = re.compile(
     r"(позов|позвать|позовите|живой человек|живого человека|живому человеку|к человеку|с человеком|"
@@ -171,6 +172,24 @@ LIVE (МАТЧИ, КОТОРЫЕ ИДУТ СЕЙЧАС)
   лента ставок игроков, копирование ставок.
 • Рефералка: Профиль → Рефералка. Бонус — после того, как друг (новый игрок) сделает 5 ставок на 500+ PTS.
 • Промокоды вводятся в Профиле. Уведомления приходят в бота (можно выключить в профиле). Новости и «Что нового» — в приложении.
+
+САМОЗАПРЕТ (самоограничение)
+• Игрок может сам заблокировать себе ставки и игры на любой срок (от часа до года) в профиле (раздел «Самозапрет»):
+  указал срок в часах или до точного времени. Пока активен — ставки, игры и торги на аукционе недоступны
+  (ответ 403 «🔒»); просмотр, ежедневный бонус, задания, вклады и выкуп/начисления по уже сделанным ставкам — доступны.
+• Снять самозапрет можно ТОЛЬКО через поддержку — игрок сам не может снять. Если игрок просит снять самозапрет:
+  объясни, что для снятия нужна проверка аккаунта (лицо в приложении, минута, без паспорта), и ПОСЛЕДНЕЙ строкой
+  напиши ровно [[VERIFY]] — это назначит проверку; после её прохождения самозапрет снимется автоматически.
+  Если игрок просит снять самозапрет, но не хочет проходить проверку — скажи, что без проверки снять нельзя,
+  можно дождаться окончания срока или позвать человека ([[HUMAN]]).
+
+ДОКУМЕНТЫ
+• Все документы — в профиле (раздел «📄 Документы») или на сайте: О проекте, Пользовательское соглашение,
+  Правила сервиса, Политика конфиденциальности. Особые документы: «Правила приёма ставок и выплаты выигрышей»,
+  «Соглашение о выигрыше», «Правила азартных игр» и отдельный документ-правила для каждой мини-игры
+  (Краш, Мины, Башня, Dice, Колесо, Монетка, Блэкджек, Рулетка, Хай-Лоу, Подарки, Шахматы, Дуэли, Кейсы, Виртуальный футбол),
+  «Положение об ответственной игре» и «Самоограничение». Если игрок спрашивает правила конкретной игры,
+  посовтуй открыть документ в профиле (📄 Документы → нужная игра).
 
 ЭТОТ ЧАТ
 • В «Поддержке» можно прикрепить скриншот 📎, а кнопкой 🎯 — матч или свою ставку: тогда на вопросы про них отвечает
@@ -746,8 +765,9 @@ def ai_complete(messages, temperature=0.3, max_tokens=1500, reasoning="none", va
 
 
 def ai_answer(rows, image=None, golda=False):
-    """Ответ ИИ поддержки. -> (текст, нужен_человек). Бросает AIError.
-    golda=True — режим «Голда»: любые темы, больше места для ответа, человека не зовём."""
+    """Ответ ИИ поддержки. -> (текст, нужен_человек, нужна_верификация). Бросает AIError.
+    golda=True — режим «Голда»: любые темы, больше места для ответа, человека не зовём.
+    Маркер [[VERIFY]] в ответе ИИ — назначить проверку аккаунта (для снятия самозапрета)."""
     global LAST_AI_ERROR
     if golda:
         msgs = _build_messages(rows, image, GOLDA_PROMPT)
@@ -755,14 +775,15 @@ def ai_answer(rows, image=None, golda=False):
     else:
         text = ai_complete(_build_messages(rows, image))
     need_human = HUMAN_MARK in text and not golda
-    text = text.replace(HUMAN_MARK, "").strip()
+    need_verify = VERIFY_MARK in text and not golda
+    text = text.replace(HUMAN_MARK, "").replace(VERIFY_MARK, "").strip()
     if not text:
         if not need_human:
             LAST_AI_ERROR = "empty answer"
             raise AIError(LAST_AI_ERROR)
         text = "Подключаю специалиста поддержки — он ответит вам здесь."
     LAST_AI_ERROR = ""
-    return text[:GOLDA_TEXT_MAX if golda else TEXT_MAX * 2], need_human
+    return text[:GOLDA_TEXT_MAX if golda else TEXT_MAX * 2], need_human, need_verify
 
 
 _TEST_PNG = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAK0lEQVR4nO3NQQEAAATAQGTQP5kwSvC7BdjldMdn9XoHAAAAAAAAAAAAhy3gIwFE6inHLwAAAABJRU5ErkJggg=="
@@ -784,14 +805,14 @@ def ai_diagnose():
         lines.append("❌ Переменная AI_API_KEY не видна приложению. Проверьте имя (ровно AI_API_KEY) и сервис в Render.")
         return "\n".join(lines)
     try:
-        ans, _ = ai_answer([("user", "Как сделать ставку? Ответь в одном предложении.", None)])
+        ans, _, _v = ai_answer([("user", "Как сделать ставку? Ответь в одном предложении.", None)])
         lines.append(f"✅ ИИ отвечает ({LAST_AI_MODEL}): {ans[:200]}")
     except AIError as e:
         lines.append(f"❌ Ошибка запроса к ИИ: {e}")
     if AI_VISION:
         try:  # проверка «зрения»: красный квадрат 16x16
             red = base64.b64decode(_TEST_PNG)
-            ans, _ = ai_answer([("user", "Какого цвета квадрат на картинке? Ответь одним словом.", 1)], ("image/png", red))
+            ans, _, _v = ai_answer([("user", "Какого цвета квадрат на картинке? Ответь одним словом.", 1)], ("image/png", red))
             lines.append(f"✅ Фото видит ({LAST_AI_MODEL}): {ans[:80]}")
         except AIError as e:
             lines.append(f"❌ Фото не прошло: {e}")
@@ -896,9 +917,9 @@ def process_user_message(user, text, image=None):
                     image = _load_file(conn, last_fid)
         if golda and golda_on and text and not GOLDA_RE.sub("", text).strip(" ,.!?-—:;") and not image:
             # игрок написал только кодовое слово — приветствие без запроса к ИИ
-            answer, need_human = GOLDA_ON_REPLY, False
+            answer, need_human, need_verify = GOLDA_ON_REPLY, False, False
         else:
-            answer, need_human = ai_answer(rows, image, golda=golda)
+            answer, need_human, need_verify = ai_answer(rows, image, golda=golda)
     except AIError as e:
         log.error("support AI failed: %s", e)
         _escalate(tid, uid, "⚠️ ИИ-помощник сейчас недоступен — передал обращение специалисту.",
@@ -908,10 +929,16 @@ def process_user_message(user, text, image=None):
     with db() as conn:
         _insert_msg(conn, tid, "ai", answer)
         conn.execute("UPDATE support_tickets SET updated_at=?, unread_user=unread_user+1 WHERE id=?", (now_iso(), tid))
+        if need_verify:
+            # ИИ назначил проверку для снятия самозапрета — открыть её (reason self_ban)
+            if not one(conn, "SELECT 1 FROM verifications WHERE user_id=? AND status='pending' LIMIT 1", (uid,)):
+                verify._open(conn, uid, "self_ban", "Снятие самозапрета: ИИ-помощник поддержки назначил проверку.", None)
     res["reply"] = answer
     if need_human:
         res["escalated"] = _escalate(tid, uid)
         res["mode"] = "human"
+    if need_verify:
+        res["verification"] = True
     return res
 
 
