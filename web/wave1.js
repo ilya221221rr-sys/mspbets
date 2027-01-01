@@ -558,13 +558,66 @@
     if (menu && !menu.querySelector('[data-action="w1-docs"]')) {
       menu.insertAdjacentHTML('beforeend', '<button type="button" data-action="w1-docs"><span class="i">📄</span>Документы<small>соглашение, правила, конфиденциальность</small></button>');
     }
+    if (menu && !menu.querySelector('[data-action="w1-selfban"]')) {
+      menu.insertAdjacentHTML('beforeend', '<button type="button" data-action="w1-selfban"><span class="i">🔒</span>Оформить самозапрет<small>ограничение игр на срок</small></button>');
+    }
   })(M.tabs.profile);
   // 📄 Документы (extras/legal.py): публичные страницы сайта — в Telegram открываются во встроенном браузере
   M.actions['w1-docs'] = () => {
     haptic('light');
-    const url = new URL('/about', location.href).href;
+    const url = new URL('/docs', location.href).href;
     try { if (tg && tg.openLink) { tg.openLink(url); return; } } catch (_) {}
     window.open(url, '_blank', 'noopener');
+  };
+  // 🔒 Самозапрет (extras/selfban.py): оформление через профиль; снимается только через поддержку
+  const selfbanModal = () => {
+    let m = $('w1-selfban-modal');
+    if (m) return m;
+    m = document.createElement('div');
+    m.id = 'w1-selfban-modal'; m.className = 'modal modal-center hidden'; m.dataset.action = 'w1-sb-backdrop';
+    m.innerHTML = '<div class="sheet w1-sb-sheet" role="dialog" aria-modal="true"><div id="w1-sb-body"></div></div>';
+    document.body.appendChild(m);
+    return m;
+  };
+  function sbOpen() {
+    const m = selfbanModal();
+    $('w1-sb-body').innerHTML = `<div class="w1-sb-wave">🔒</div>
+      <div class="w1-sb-title">Самозапрет</div>
+      <div class="w1-sb-sub">Временно ограничь игру: ставки и торги аукциона будут заблокированы до окончания срока. Снять самозапрет можно только через поддержку.</div>
+      <div class="label">Срок, часы</div>
+      <div class="w1-sb-opts" id="w1-sb-opts">
+        <button class="tw-lv" type="button" data-action="w1-sb-opt" data-h="24"><b>24 часа</b><small>1 день</small></button>
+        <button class="tw-lv" type="button" data-action="w1-sb-opt" data-h="72"><b>72 часа</b><small>3 дня</small></button>
+        <button class="tw-lv" type="button" data-action="w1-sb-opt" data-h="168"><b>168 часов</b><small>7 дней</small></button>
+        <button class="tw-lv" type="button" data-action="w1-sb-opt" data-h="720"><b>720 часов</b><small>30 дней</small></button>
+      </div>
+      <button class="btn btn-primary btn-block btn-lg" type="button" data-action="w1-sb-confirm">Оформить самозапрет</button>
+      <button class="btn btn-ghost btn-block" type="button" data-action="w1-sb-cancel">Отмена</button>
+      <div class="muted-note">Самозапрет самовольно не снимается — только через поддержку (проверка аккаунта).</div>`;
+    m.classList.remove('hidden');
+  }
+  const sbHide = () => { const m = $('w1-selfban-modal'); if (m) m.classList.add('hidden'); };
+  M.actions['w1-selfban'] = () => { haptic('light'); sbOpen(); };
+  M.actions['w1-sb-opt'] = (el) => {
+    $$('#w1-sb-opts .tw-lv').forEach((b) => b.classList.toggle('active', b === el));
+    haptic('light');
+  };
+  M.actions['w1-sb-cancel'] = () => sbHide();
+  M.actions['w1-sb-backdrop'] = (el, e) => { if (e.target === el) sbHide(); };
+  M.actions['w1-sb-confirm'] = async (el) => {
+    const opt = $$('#w1-sb-opts .tw-lv.active')[0];
+    if (!opt) { toast('Выберите срок самозапрета', 'err'); return; }
+    el.disabled = true;
+    try {
+      const r = await post('/api/v2/selfban', { hours: Number(opt.dataset.h) });
+      haptic('success'); ok('🔒 Самозапрет оформлен');
+      sbHide();
+      if (r.self_ban_until) {
+        const d = new Date(r.self_ban_until);
+        toast(`🔒 Самозапрет до ${d.toLocaleDateString('ru-RU')}`, 'ok');
+      }
+      if (M.tabs.profile) M.tabs.profile();
+    } catch (e) { fail(e); } finally { el.disabled = false; }
   };
 
   // ==========================================================
