@@ -111,3 +111,13 @@
 /* Лента / ссылка: live-ставки и доп. рынки киберспорта → «Открыть матч» */
 .bl-card .w1-es-go { margin-top: 8px; }
 .w1-es-sh { display: flex; justify-content: center; margin: 10px 0 4px; }
+
+/* --- 🔒 самозапрет (оформление через профиль) --- */
+#w1-selfban-modal { z-index: 126; }
+.w1-sb-sheet { max-width: 420px; width: 100%; text-align: center; display: grid; gap: 10px; }
+.w1-sb-wave { font-size: 50px; line-height: 1; }
+.w1-sb-title { font-family: var(--font-display); font-weight: 800; font-size: 21px; }
+.w1-sb-sub { color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+.w1-sb-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.w1-sb-opts .tw-lv { padding: 10px; align-items: center; text-align: center; }
+.w1-sb-opts .tw-lv.active { border-color: var(--primary-2); background: rgba(124, 255, 178, .14); }

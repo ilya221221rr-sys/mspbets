@@ -1,0 +1,39 @@
+/* MSPBETS — аукцион режима (web/auction.js): классы am-*/.rtp-note, gcard, tw-lv уже есть. */
+.am-status { margin: 12px 0 6px; }
+.am-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); }
+.am-badge { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; }
+.am-badge.auction { background: linear-gradient(135deg, #FF9A3C, #FFC93C); color: #3a2400; }
+.am-badge.active { background: linear-gradient(135deg, #1d8a68, #2EE59D); color: #04261b; }
+.am-mode-name { font-family: var(--font-display); font-weight: 800; font-size: 15px; }
+.am-cycle { font-size: 11px; color: var(--muted); padding: 2px 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
+.am-timer { margin-left: auto; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; color: #FFC93C; }
+.am-top { padding: 8px 12px; font-size: 12.5px; color: var(--muted); }
+.am-top b { color: #FFC93C; }
+
+/* кнопки-вкладки режимов */
+#am-modes { margin: 6px 0 10px; }
+#am-modes .tw-lv { border-color: var(--line-2); }
+#am-modes .tw-lv.active { border-color: var(--mc, #B26BFF); background: color-mix(in srgb, var(--mc, #B26BFF) 16%, transparent); }
+#am-modes .tw-lv.cur b::after { content: " · сейчас"; font-size: 10px; color: #FFC93C; }
+
+/* карточка режима */
+.am-mode-card { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 16px; background: linear-gradient(135deg, color-mix(in srgb, var(--mc) 16%, var(--surface-2)), var(--surface-2)); border: 1px solid color-mix(in srgb, var(--mc) 40%, var(--line)); }
+.am-mode-ico { font-size: 40px; line-height: 1; filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--mc) 40%, transparent)); }
+.am-mode-body { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.am-mode-body b { font-family: var(--font-display); font-size: 16px; }
+.am-mode-body small { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.am-state { font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 999px; align-self: flex-start; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--muted); }
+.am-state.auction { background: rgba(255, 154, 60, .16); border-color: rgba(255, 154, 60, .5); color: #FF9A3C; }
+.am-state.active { background: rgba(46, 229, 157, .16); border-color: rgba(46, 229, 157, .5); color: #2EE59D; }
+
+/* действия */
+.am-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.am-quick .chip { font-size: 11.5px; }
+.am-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.am-sides .btn { font-size: 14px; }
+
+/* история */
+.am-hist-list { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.am-hist-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
+.am-hist-item b { font-size: 13px; } .am-hist-item small { font-size: 11px; color: var(--muted); }
+.am-hist-ico { font-size: 20px; }
