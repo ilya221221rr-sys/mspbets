@@ -11,7 +11,7 @@ extras — новые возможности MSPBETS (игры, кейсы, кр
 import asyncio
 import logging
 
-from . import analytics, betting, blackjack, cases, core, crash, dotanews, feed, games, newsreader, social, support, updates  # noqa: F401
+from . import analytics, betting, blackjack, cases, core, crash, dotanews, feed, games, newyear, newsreader, social, support, updates  # noqa: F401
 from . import plus  # рулетка, дуэли, джекпот, доп. рынки, VIP-кэшбэк (extras/plus.py)
 from . import wave1  # бонус и страховка экспресса, фрибеты, сезонный пропуск, карточки ставок (extras/wave1.py)
 from . import broadcast  # рассылка всем игрокам: текст / видео / фото, в фоне, с продолжением после перезапуска
@@ -29,7 +29,7 @@ def setup(get_db, validate, bot, admin_ids, webapp_url, bot_username):
 
 
 def register(app):
-    for r in (cases.router, games.router, crash.router, blackjack.router, social.router, feed.router, updates.router, support.router, analytics.router):
+    for r in (cases.router, games.router, crash.router, blackjack.router, social.router, feed.router, updates.router, support.router, analytics.router, newyear.router):
         app.include_router(r)
     plus.register(app)
     wave1.register(app)
