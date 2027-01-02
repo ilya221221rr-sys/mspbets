@@ -36,6 +36,10 @@ router = APIRouter(prefix="/api/v2/cslive")
 
 SPORT = "CS2"
 ENABLED = os.getenv("CSBET_ENABLED", "1").strip().lower() in ("1", "true", "yes", "on")
+# Источник кэфов/счёта: fonbet — по линии Fonbet (по умолчанию); model — только наша модель
+# по данным PandaScore (CS2 = csgo); auto — Fonbet, а при отключённой линии Fonbet
+# (FONBET_LINE_ENABLED=0) — модель.
+SOURCE = (os.getenv("CSBET_SOURCE") or "fonbet").strip().lower()
 MAX_BET = int(os.getenv("CSBET_MAX", "10000000"))
 MIN_BET = 100
 DELAY = float(os.getenv("CSBET_DELAY", "5"))
@@ -86,18 +90,19 @@ def _feed_events():
     with db() as conn:
         bo_join = one(conn, "SELECT 1 FROM sqlite_master WHERE type='table' AND name='esm_events'")
         rows = all_(conn, f"""SELECT e.id, e.title, e.status, e.starts_at, f.league, f.home_logo, f.away_logo, e.odds_1, e.odds_2,
+                                    f.ext_id,
                                     {'m.bo' if bo_join else 'NULL'}
                              FROM events e LEFT JOIN feed_events f ON f.event_id=e.id
                              {'LEFT JOIN esm_events m ON m.event_id=e.id' if bo_join else ''}
                              WHERE e.sport=? AND e.status IN ('open', 'closed') AND e.starts_at BETWEEN ? AND ?
                              ORDER BY e.starts_at""", (SPORT, lo, hi))
     out = []
-    for eid, title, status, starts, league, hl, al, o1, o2, bo in rows:
+    for eid, title, status, starts, league, hl, al, o1, o2, ext, bo in rows:
         p = re.split(r"\s+[—–-]\s+", str(title or ""))
         if len(p) == 2:
             out.append({"id": eid, "title": title, "status": status, "starts_at": starts, "league": league, "sport": SPORT,
                         "home": p[0].strip(), "away": p[1].strip(), "home_logo": hl, "away_logo": al, "odds_1": o1, "odds_2": o2,
-                        "bo": bo or 0})
+                        "ext": ext, "bo": bo or 0})
     return out
 
 
@@ -245,7 +250,7 @@ def _build(events, cand, now):
 
 def refresh(force=False):
     """Обновить кеш live-матчей CS2 (не чаще раза в TTL; сеть вне базы; одновременно грузит один поток)."""
-    from . import fonodds
+    from . import fonodds, fononline
     st = _state
     if not force and st["t"] and time.time() - st["t"] < TTL:
         return st
@@ -260,12 +265,18 @@ def refresh(force=False):
         if not cand:
             st.update(t=now, games={}, order=[], error=None)
             return st
-        try:
-            fonodds.update(cand, [(ev["id"], _map_no.get(ev["id"], 1)) for ev in cand], force=force, kind="cs", idle_ttl=IDLE_POLL)
-        except Exception as e:
-            log.warning("cslive fonodds: %s", e)
-        games, order, wins = _build(events, cand, now)
-        _save_results(wins)
+        use_model = SOURCE == "model" or (SOURCE == "auto" and not fononline.ENABLED)
+        if use_model:
+            # Model-путь: счёт и кэфы по PandaScore (CS2 = csgo), линия Fonbet не трогается
+            games, order = _build_model(cand, now)
+            _save_results([])
+        else:
+            try:
+                fonodds.update(cand, [(ev["id"], _map_no.get(ev["id"], 1)) for ev in cand], force=force, kind="cs", idle_ttl=IDLE_POLL)
+            except Exception as e:
+                log.warning("cslive fonodds: %s", e)
+            games, order, wins = _build(events, cand, now)
+            _save_results(wins)
         keep = {ev["id"] for ev in events}
         for d in (_map_no, _prev):
             for k in [k for k in d if k not in keep]:
@@ -276,18 +287,39 @@ def refresh(force=False):
         _lock.release()
 
 
+def _build_model(cand, now):
+    """Model-путь CS2: счёт и кэфы по PandaScore (линия Fonbet не используется)."""
+    games, order = {}, []
+    for ev in cand:
+        ext = ev.get("ext") or ""
+        st = panda_state(ext)
+        if st is None:
+            continue
+        if not st.get("bo") and ev.get("bo"):
+            st["bo"] = int(ev["bo"])
+        g = model_markets(ev, st, now)
+        games[ev["id"]] = g
+        order.append(ev["id"])
+        # запоминаем номер текущей карты для выкупа результатов
+        _map_no[ev["id"]] = g["map_no"]
+        _prev[ev["id"]] = tuple(g["maps"])
+    return games, order
+
+
 def fresh(eid):
     """Свежий снимок линии для одного матча (перед приёмом ставки / выкупом)."""
-    from . import fonodds
+    from . import fonodds, fononline
+    use_model = SOURCE == "model" or (SOURCE == "auto" and not fononline.ENABLED)
     st = refresh()
     ev = next((e for e in _cached_events() if e["id"] == eid), None)
     if not ev:
         return None
-    try:
-        fonodds.update([ev], [(eid, _map_no.get(eid, 1))], force=True, kind="cs", register=False)
-    except Exception as e:
-        log.warning("cslive fresh: %s", e)
-        return None
+    if not use_model:
+        try:
+            fonodds.update([ev], [(eid, _map_no.get(eid, 1))], force=True, kind="cs", register=False)
+        except Exception as e:
+            log.warning("cslive fresh: %s", e)
+            return None
     games, _, wins = _build([ev], [ev], time.time())
     _save_results(wins)
     g = games.get(eid)
@@ -435,6 +467,96 @@ def panda_maps(ext_id):
         if gm.get("status") == "finished" and w in opp and gm.get("position"):
             out[int(gm["position"])] = "home" if w == opp[0] else "away"
     return out
+
+
+# ====================================================================== CS2 model (без Fonbet)
+def panda_state(ext_id):
+    """Счёт CS2 по PandaScore: {maps_home, maps_away, rounds_home, rounds_away, bo, status}.
+
+    Основной источник для model-кэфов (CSBET_SOURCE=model или Fonbet отключён).
+    PandaScore /matches/{id} для CS2: score «13-5» (раундам текущей карты),
+    games[] (завершённые карты с winner), number_of_games (BO), status.
+    """
+    from . import feed
+    from .dotabet import logit, sig, series_p, map_p_from_match, prematch_p, qodds, CLOSE_P
+    if not feed.PANDA_TOKEN or not str(ext_id or "").startswith("ps:"):
+        return None
+    try:
+        m = feed._panda(f"/matches/{str(ext_id).rsplit(':', 1)[-1]}")
+    except Exception as e:
+        log.warning("cslive panda_state %s: %s", ext_id, e)
+        return None
+    opp = [o["opponent"]["id"] for o in m.get("opponents", []) if o.get("opponent")]
+    if len(opp) != 2:
+        return None
+    maps_home = maps_away = 0
+    for gm in m.get("games") or []:
+        if gm.get("status") != "finished":
+            continue
+        w = (gm.get("winner") or {}).get("id")
+        if w == opp[0]:
+            maps_home += 1
+        elif w == opp[1]:
+            maps_away += 1
+    rounds_home = rounds_away = 0
+    sc = str(m.get("score") or "")
+    if "-" in sc:
+        try:
+            a, b = sc.split("-", 1)
+            rounds_home, rounds_away = int(a), int(b)
+        except (TypeError, ValueError):
+            pass
+    bo = int(m.get("number_of_games") or 0)
+    return {"maps_home": maps_home, "maps_away": maps_away,
+            "rounds_home": rounds_home, "rounds_away": rounds_away,
+            "bo": bo, "status": m.get("status")}
+
+
+def model_markets(ev, st, now):
+    """Model-рынки для CS2: «Победа на карте N» и «Победа в матче (live)» по данным PandaScore.
+
+    Вероятность карты — по прематч-кэфу ленты (prematch_p) с поправкой на счёт раундов
+    текущей карты; вероятность матча — по серии (series_p). Кэфы — с нашей маржой (qodds).
+    """
+    from .dotabet import logit, sig, series_p, map_p_from_match, prematch_p, qodds, CLOSE_P
+    p_home = prematch_p(ev.get("odds_1"), ev.get("odds_2"))   # сила хозяина на карту
+    bo = st.get("bo") or ev.get("bo") or 0
+    need = (bo + 1) // 2 if bo else 0
+    mh, ma = st.get("maps_home", 0), st.get("maps_away", 0)
+    rh, ra = st.get("rounds_home", 0), st.get("rounds_away", 0)
+    map_no = mh + ma + 1
+    base_r = logit(p_home)
+    # поправка на счёт раундов текущей карты: разница раундов сдвигает логит
+    if rh or ra:
+        base_r += 0.10 * (rh - ra)
+    p_map = sig(max(-6.0, min(6.0, base_r)))
+    reason = None
+    if not ENABLED:
+        reason = "Live-ставки временно закрыты"
+    elif st.get("status") not in ("running", "in_progress", None):
+        reason = "Матч не в эфире"
+    elif bo and (mh >= need or ma >= need):
+        reason = "Серия уже решена"
+    elif rh == 0 and ra == 0 and map_no > 1:
+        reason = "Нет данных о счёте карты"
+    p_match = None
+    if bo and need and mh < need and ma < need:
+        p_match = p_map * series_p(need - mh - 1, need - ma, p_map) + (1 - p_map) * series_p(need - mh, need - ma - 1, p_map)
+
+    def mk(key, title, p):
+        closed = reason or (p is not None and max(p, 1 - p) > CLOSE_P and "Исход почти решён")
+        return {"key": key, "title": title, "open": not closed, "reason": closed or None,
+                "p": round(p, 4) if p is not None else None,
+                "odds": {"home": qodds(p), "away": qodds(1 - p)} if p is not None and not closed else None}
+
+    markets = [mk("map", f"Победа на карте {map_no}", p_map)]
+    if p_match is not None:
+        markets.append(mk("match", f"Победа в матче{f' (BO{bo})' if bo else ''}, live", p_match))
+    return {"event_id": ev["id"], "title": ev["title"], "league": ev.get("league"),
+            "home": {"name": ev["home"], "logo": ev.get("home_logo")}, "away": {"name": ev["away"], "logo": ev.get("away_logo")},
+            "maps": [mh, ma], "map_no": map_no, "rounds": [rh, ra] if (rh or ra) else None,
+            "best_of": bo or None, "markets": markets, "open": any(m["open"] for m in markets), "age": 0,
+            "max": MAX_BET, "min": MIN_BET, "delay": DELAY}
 
 
 def _map_result(b, ev, res_map, now):

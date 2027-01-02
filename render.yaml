@@ -19,3 +19,11 @@ services:
         sync: false
       - key: DATABASE_PATH
         value: mspbets.db
+      # Переключатели отключения/модели. Без значений — код применяет исходное поведение
+      # (линия Fonbet грузится, кэфы по линии), поэтому удаление переменной возвращает всё как раньше.
+      - key: FONBET_LINE_ENABLED
+        sync: false
+      - key: CSBET_SOURCE
+        sync: false
+      - key: DOTABET_SOURCE
+        sync: false

@@ -695,6 +695,9 @@ def discover():
         evs = _feed_events()
         from . import fononline
         line = fononline.get_line()          # общий кэш линии (TTL FONLINE_TTL, 304-обход)
+        if line is None:                     # линия Fonbet отключена (FONBET_LINE_ENABLED=0)
+            log.info("esm discover: линия Fonbet отключена — доп. рынки не грузятся")
+            return 0
         by = {k: fonodds.sport_matches(line, k) for k in ("dota", "cs")}
         ids = {m["fid"] for ms in by.values() for m in ms} | {c for ms in by.values() for m in ms for c in m["children"].values()}
         facs = facs_of(line, ids)
