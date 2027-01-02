@@ -308,16 +308,18 @@ def _build_model(cand, now):
 
 def fresh(eid):
     """Свежий снимок линии для одного матча (перед приёмом ставки / выкупом)."""
-    from . import fonodds
+    from . import fonodds, fononline
+    use_model = SOURCE == "model" or (SOURCE == "auto" and not fononline.ENABLED)
     st = refresh()
     ev = next((e for e in _cached_events() if e["id"] == eid), None)
     if not ev:
         return None
-    try:
-        fonodds.update([ev], [(eid, _map_no.get(eid, 1))], force=True, kind="cs", register=False)
-    except Exception as e:
-        log.warning("cslive fresh: %s", e)
-        return None
+    if not use_model:
+        try:
+            fonodds.update([ev], [(eid, _map_no.get(eid, 1))], force=True, kind="cs", register=False)
+        except Exception as e:
+            log.warning("cslive fresh: %s", e)
+            return None
     games, _, wins = _build([ev], [ev], time.time())
     _save_results(wins)
     g = games.get(eid)
