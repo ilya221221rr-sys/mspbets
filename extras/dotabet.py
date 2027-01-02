@@ -257,11 +257,12 @@ def price(g, ev, swap, now=None):
 
     _evs[g["id"]] = (ev, swap)
     if SOURCE in ("fonbet", "auto"):
-        from . import fonodds
-        q = fonodds.quote(ev.get("id"), wr + wd + 1, now)
-        track_fon_series(ev.get("id"), q)
-        if q["status"] == "ok" or SOURCE == "fonbet":
-            return _price_fonbet(g, q, swap, bo, need, wr, wd)
+        from . import fonodds, fononline
+        if fononline.ENABLED:                     # линия Fonbet отключена — сразу на модель (auto-поведение)
+            q = fonodds.quote(ev.get("id"), wr + wd + 1, now)
+            track_fon_series(ev.get("id"), q)
+            if q["status"] == "ok" or SOURCE == "fonbet":
+                return _price_fonbet(g, q, swap, bo, need, wr, wd)
 
     reason = None
     delay = int(g.get("delay") or 0)

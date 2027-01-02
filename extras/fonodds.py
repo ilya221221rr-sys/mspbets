@@ -205,6 +205,9 @@ def discover(feed_events):
     try:
         from . import fononline
         line = fononline.get_line()          # общий кэш линии (TTL FONLINE_TTL, 304-обход)
+        if line is None:                     # линия Fonbet отключена (FONBET_LINE_ENABLED=0)
+            log.info("fonodds discover: линия Fonbet отключена — пары не ищем")
+            return []
         by_kind = {k: sport_matches(line, k) for k in SPORT_RE}
         del line
         ms = by_kind["dota"]

@@ -26,6 +26,10 @@ except Exception:  # pragma: no cover — не Linux/glibc?
 log = logging.getLogger("mspbets.fononline")
 
 TTL = int(os.getenv("FONLINE_TTL", "600"))        # полная линия — не чаще раза в 10 мин
+# FONBET_LINE_ENABLED=0 — полностью выключить загрузку линии Fonbet (без сети).
+# Тогда доп. рынки (esmarkets) не грузятся, CS-live по линии Fonbet закрывается
+# (переходит на модель), Dota-live использует модель (DOTABET_SOURCE=model/auto).
+ENABLED = (os.getenv("FONBET_LINE_ENABLED", "1") or "1").strip().lower() in ("1", "true", "yes", "on")
 
 _state = {"t": 0.0, "ok_t": 0.0, "line": None, "lm": None, "err": None,
           "busy": False, "calls": 0, "hits": 0, "bytes": 0}
@@ -71,6 +75,8 @@ def get_line(force=False):
     """
     now = time.time()
     with _lock:
+        if not ENABLED:
+            return None                      # линия Fonbet отключена (FONBET_LINE_ENABLED=0) — без сети
         if not force and _state["line"] is not None and (now - _state["t"]) < TTL:
             _state["hits"] += 1
             return _state["line"]
